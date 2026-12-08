@@ -46,6 +46,8 @@ import DeliveryChargeurDetails from "./pages/DeliveryPages/DeliveryChargeurDetai
 // @ts-ignore
 import ProtectedRoutes from "./ProtectedRoutes";
 // @ts-ignore
+import RoleRoute from "./RoleRoute";
+// @ts-ignore
 import AllReceptions from "./pages/ReceivePages/AllReceptions";
 // @ts-ignore
 import ReceptionDetails from "./pages/ReceivePages/ReceptionDetails";
@@ -296,6 +298,8 @@ export default function App() {
         <Routes>
           {/* Dashboard Layout */}
             <Route element={<ProtectedRoutes><AppLayout /></ProtectedRoutes>}>
+            {/* Droits par page (rôles) : voir accesPages.js — une route sans règle est refusée */}
+            <Route element={<RoleRoute />}>
 
               {/* Dashboard */}
               <Route index element={<Dashboard />} />
@@ -443,6 +447,7 @@ export default function App() {
               {/* Charts */}
               <Route path="/line-chart" element={<LineChart />} />
               <Route path="/bar-chart" element={<BarChart />} />
+            </Route>
             </Route>
 
           {/* Auth Layout */}
