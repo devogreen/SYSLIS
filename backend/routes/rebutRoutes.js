@@ -1,5 +1,7 @@
 const express = require("express")
 const router = express.Router();
+// Rôle requis pour chaque action (voir middlewares/droitsActions.js)
+const { R, RECEPTEURS_LIVRAISON, role } = require("../middlewares/droitsActions");
 // Fiches, fichiers et exports : réservés aux rôles du module (voir middlewares/droitsModules.js)
 const { accesModule, accesDemande, accesFichier, accesFichiersFormulaire } = require("../middlewares/droitsModules");
 const { verifierUtilisateur } = require("../middlewares/authMiddleware");
@@ -14,26 +16,26 @@ const {
     getStocksPourRebut, createStockFromRebut,
 } = require("../controllers/Rebut/rebutController")
 
-router.post('/downloadTemplateRebut', downloadTemplateRebut);
-router.post('/extractRebut', uploadExcel.single('file'), extractRebut);
-router.post('/demandeRebut', uploadAll.fields([
+router.post('/downloadTemplateRebut', role(R.DEMANDE_REBUT, R.VALIDATION_REBUT, R.GESTION_REBUT, R.VERIFICATION_DECOM, R.REPARATION, R.RECEPTION_REPARATION), downloadTemplateRebut);
+router.post('/extractRebut', role(R.DEMANDE_REBUT, R.VALIDATION_REBUT, R.GESTION_REBUT, R.VERIFICATION_DECOM, R.REPARATION, R.RECEPTION_REPARATION), uploadExcel.single('file'), extractRebut);
+router.post('/demandeRebut', role(R.DEMANDE_REBUT, R.GESTION_REBUT), uploadAll.fields([
     { name: 'files' },
 ]), demandeRebut);
 router.get('/getAllDemandesRebut', getAllDemandesRebut); 
 router.get('/getAllTpeRebuts', getAllTpeRebuts);
 router.get('/getTpeRebutDetails/:id', accesModule('rebut'), getTpeRebutDetails);
-router.put('/changeLotPiece/:id', changeLotPiece)
-router.put('/recupPieceFonc/:id', recupPieceFonc)
+router.put('/changeLotPiece/:id', role(R.GESTION_REBUT, R.ADMIN_REBUT), changeLotPiece)
+router.put('/recupPieceFonc/:id', role(R.GESTION_REBUT, R.ADMIN_REBUT), recupPieceFonc)
 router.get('/getAllPiecesRebut', getAllPiecesRebut);
 router.get('/getStocksPourRebut/:pieceId/:modelId/:userId', verifierUtilisateur, getStocksPourRebut);
-router.post('/createStockFromRebut', createStockFromRebut);
+router.post('/createStockFromRebut', role(R.DEMANDE_REBUT, R.VALIDATION_REBUT, R.GESTION_REBUT, R.SUPERVISION_REBUT, R.ADMIN_REBUT), createStockFromRebut);
 router.get('/getOneDemandeRebut/:id', accesModule('rebut'), getOneDemandeRebut);
-router.put('/updateDemandeRebut/:id', uploadAll.fields([
+router.put('/updateDemandeRebut/:id', role(R.DEMANDE_REBUT, R.GESTION_REBUT), uploadAll.fields([
     { name: 'files' },
 ]), updateDemandeRebut)
-router.put('/validateDemandeRebut/:id', uploadAll.fields([
+router.put('/validateDemandeRebut/:id', role(R.VALIDATION_REBUT), uploadAll.fields([
     { name: 'files' },
 ]), validateDemandeRebut)
-router.put('/cloturerDemandeRebut/:id', cloturerDemandeRebut)
+router.put('/cloturerDemandeRebut/:id', role(R.DEMANDE_REBUT), cloturerDemandeRebut)
 
 module.exports = router
