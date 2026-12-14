@@ -478,4 +478,51 @@ export class Decom {
         }
     }
 
+    // Export Excel de la liste filtrée : renvoie le fichier (Blob)
+    async exportTpeRepare(ids) {
+        try {
+            const response = await axios.post(`${urlBase}/api/decom/exportTpeRepare`, { ids }, {
+                responseType: "blob",
+            });
+            return response.data;
+        } catch (error) {
+            throw error.response?.data || { message: "Export impossible" };
+        }
+    }
+
+    // Export Excel de la liste filtrée : renvoie le fichier (Blob)
+    async exportReparationsTpe(ids) {
+        try {
+            const response = await axios.post(`${urlBase}/api/decom/exportReparationsTpe`, { ids }, {
+                responseType: "blob",
+            });
+            return response.data;
+        } catch (error) {
+            throw error.response?.data || { message: "Export impossible" };
+        }
+    }
+
+    // Export Excel de la liste filtrée : renvoie le fichier (Blob)
+    async exportLivraisonsReparation(ids) {
+        try {
+            const response = await axios.post(`${urlBase}/api/decom/exportLivraisonsReparation`, { ids }, {
+                responseType: "blob",
+            });
+            return response.data;
+        } catch (error) {
+            throw error.response?.data || { message: "Export impossible" };
+        }
+    }
+
+    // Export Excel de la liste filtrée : renvoie le fichier (Blob)
+    async exportLivraisonsParamDecom(ids) {
+        try {
+            const response = await axios.post(`${urlBase}/api/decom/exportLivraisonsParamDecom`, { ids }, {
+                responseType: "blob",
+            });
+            return response.data;
+        } catch (error) {
+            throw error.response?.data || { message: "Export impossible" };
+        }
+    }
 }

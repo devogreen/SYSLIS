@@ -18,6 +18,7 @@ import { Stock } from "../../backend/stock/Stock";
 import Swal from "sweetalert2";
 
 import { Modal } from "../ui/modal/index";
+import BoutonExportExcel from "../common/BoutonExportExcel";
 
 export default function AllPiecesRebutsList() {
 
@@ -544,6 +545,11 @@ export default function AllPiecesRebutsList() {
                             {totalPieces} lignes
                         </span>
                     </div>
+                    <BoutonExportExcel
+                        exporter={() => rebutData.exportPiecesRebut(filteredPieces.map((p) => p.id_piece), selectedModels)}
+                        prefixe="pieces_rebut"
+                        nombre={filteredPieces.length}
+                    />
                 </div>
                 <div className="card">
                     <DataTable

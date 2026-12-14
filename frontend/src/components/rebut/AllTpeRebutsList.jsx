@@ -15,6 +15,7 @@ import { Rebut } from "../../backend/rebut/Rebut";
 import { Stock } from "../../backend/stock/Stock";
 
 import Swal from "sweetalert2";
+import BoutonExportExcel from "../common/BoutonExportExcel";
 
 export default function AllTpeRebutsList() {
 
@@ -338,6 +339,11 @@ export default function AllTpeRebutsList() {
                             {filteredTpeRebutList.length} TPE(s) au rebut trouvée(s)
                         </span>
                     </div>
+                    <BoutonExportExcel
+                        exporter={() => rebutData.exportTpeRebuts(filteredTpeRebutList.map((t) => t.id))}
+                        prefixe="tpe_rebut"
+                        nombre={filteredTpeRebutList.length}
+                    />
                 </div>
                 <div className="card">
                     <DataTable

@@ -13,9 +13,10 @@ import { MultiSelect } from "primereact/multiselect";
 import Checkbox from "../form/input/Checkbox";
 import { Rebut } from "../../backend/rebut/Rebut";
 import { Stock } from "../../backend/stock/Stock";
-import { Decom } from "../../backend/decom/decom";
+import { Decom } from "../../backend/decom/Decom";
 
 import Swal from "sweetalert2";
+import BoutonExportExcel from "../common/BoutonExportExcel";
 
 export default function AllTpeRepareList() {
 
@@ -340,6 +341,11 @@ export default function AllTpeRepareList() {
                             {filteredTpeMaintenance.length} TPE(s) trouvé(s)
                         </span>
                     </div>
+                    <BoutonExportExcel
+                        exporter={() => decomData.exportTpeRepare(filteredTpeMaintenance.map((t) => t.id))}
+                        prefixe="tpe_a_reparer"
+                        nombre={filteredTpeMaintenance.length}
+                    />
                 </div>
                 <div className="card">
                     <DataTable

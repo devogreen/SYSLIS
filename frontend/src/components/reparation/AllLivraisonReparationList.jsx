@@ -12,9 +12,10 @@ import { addLocale } from "primereact/api";
 import { MultiSelect } from "primereact/multiselect";
 import Checkbox from "../form/input/Checkbox";
 // import { Rebut } from "../../backend/livraison/Rebut";
-import { Decom } from "../../backend/decom/decom";
+import { Decom } from "../../backend/decom/Decom";
 
 import Swal from "sweetalert2";
+import BoutonExportExcel from "../common/BoutonExportExcel";
 
 export default function AllLivraisonReparation() {
 
@@ -355,6 +356,11 @@ export default function AllLivraisonReparation() {
                             {totalTPE} TPE(s)
                         </span>
                     </div>
+                    <BoutonExportExcel
+                        exporter={() => decomData.exportLivraisonsReparation(filteredLivraisonsReparation.map((l) => l.id))}
+                        prefixe="livraisons_reparation"
+                        nombre={filteredLivraisonsReparation.length}
+                    />
                 </div>
                 <div className="card">
                     <DataTable

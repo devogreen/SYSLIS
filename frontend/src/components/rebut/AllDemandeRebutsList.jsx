@@ -14,6 +14,7 @@ import Checkbox from "../form/input/Checkbox";
 import { Rebut } from "../../backend/rebut/Rebut";
 
 import Swal from "sweetalert2";
+import BoutonExportExcel from "../common/BoutonExportExcel";
 
 export default function AllDemandeRebutsList() {
 
@@ -341,6 +342,11 @@ export default function AllDemandeRebutsList() {
                             {totalTPE} TPE(s)
                         </span>
                     </div>
+                    <BoutonExportExcel
+                        exporter={() => rebutData.exportDemandesRebut(filteredDemandeRebut.map((d) => d.id))}
+                        prefixe="demandes_rebut"
+                        nombre={filteredDemandeRebut.length}
+                    />
                 </div>
                 <div className="card">
                     <DataTable

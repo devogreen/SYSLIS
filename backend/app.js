@@ -42,7 +42,8 @@ const app = express();
 // L'API est derrière nginx sur la même machine : on ne fait confiance à X-Forwarded-For que s'il vient de nginx (loopback).
 // Une requête reçue directement sur le port de l'API garde sa vraie IP (en-tête falsifié ignoré).
 app.set('trust proxy', 'loopback');
-app.use(express.json());
+// 1 Mo : les exports Excel des listes envoient jusqu'à 20 000 identifiants (limite par défaut : 100 Ko)
+app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 // CORS limité aux origines du front (cookie de session envoyé : credentials)
 app.use(cors(optionsCors));

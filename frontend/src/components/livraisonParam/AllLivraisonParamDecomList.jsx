@@ -11,6 +11,7 @@ import { addLocale } from "primereact/api";
 import { MultiSelect } from "primereact/multiselect";
 import Checkbox from "../form/input/Checkbox";
 import { Decom } from "../../backend/decom/Decom";
+import BoutonExportExcel from "../common/BoutonExportExcel";
 
 addLocale('fr', {
     firstDayOfWeek: 1,
@@ -213,6 +214,13 @@ export default function AllLivraisonParamDecomList() {
                 </span>
                 <span className="text-xs text-gray-700 font-semibold dark:text-gray-300">
                     {totalTPE} TPE(s)
+                </span>
+                <span className="ml-auto">
+                    <BoutonExportExcel
+                        exporter={() => decomData.exportLivraisonsParamDecom(filteredLivraisons.map((l) => l.id))}
+                        prefixe="livraisons_param"
+                        nombre={filteredLivraisons.length}
+                    />
                 </span>
             </div>
             <div className="card">

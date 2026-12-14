@@ -160,4 +160,40 @@ export class Rebut {
             throw error.response.data
         }
     }
+
+    // Export Excel de la liste filtrée : renvoie le fichier (Blob)
+    async exportDemandesRebut(ids) {
+        try {
+            const response = await axios.post(`${urlBase}/api/rebut/exportDemandesRebut`, { ids }, {
+                responseType: "blob",
+            });
+            return response.data;
+        } catch (error) {
+            throw error.response?.data || { message: "Export impossible" };
+        }
+    }
+
+    // Export Excel de la liste filtrée : renvoie le fichier (Blob)
+    async exportTpeRebuts(ids) {
+        try {
+            const response = await axios.post(`${urlBase}/api/rebut/exportTpeRebuts`, { ids }, {
+                responseType: "blob",
+            });
+            return response.data;
+        } catch (error) {
+            throw error.response?.data || { message: "Export impossible" };
+        }
+    }
+
+    // Export Excel de la liste filtrée : renvoie le fichier (Blob)
+    async exportPiecesRebut(ids, modelIds) {
+        try {
+            const response = await axios.post(`${urlBase}/api/rebut/exportPiecesRebut`, { ids, modelIds }, {
+                responseType: "blob",
+            });
+            return response.data;
+        } catch (error) {
+            throw error.response?.data || { message: "Export impossible" };
+        }
+    }
 }

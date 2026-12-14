@@ -15,6 +15,9 @@ const {
     updateDemandeRebut, validateDemandeRebut, cloturerDemandeRebut,
     getStocksPourRebut, createStockFromRebut,
 } = require("../controllers/Rebut/rebutController")
+const {
+    exportDemandesRebut, exportTpeRebuts, exportPiecesRebut,
+} = require("../controllers/Exports/exportsListesController")
 
 router.post('/downloadTemplateRebut', role(R.DEMANDE_REBUT, R.VALIDATION_REBUT, R.GESTION_REBUT, R.VERIFICATION_DECOM, R.REPARATION, R.RECEPTION_REPARATION), downloadTemplateRebut);
 router.post('/extractRebut', role(R.DEMANDE_REBUT, R.VALIDATION_REBUT, R.GESTION_REBUT, R.VERIFICATION_DECOM, R.REPARATION, R.RECEPTION_REPARATION), uploadExcel.single('file'), extractRebut);
@@ -37,5 +40,9 @@ router.put('/validateDemandeRebut/:id', role(R.VALIDATION_REBUT), uploadAll.fiel
     { name: 'files' },
 ]), validateDemandeRebut)
 router.put('/cloturerDemandeRebut/:id', role(R.DEMANDE_REBUT), cloturerDemandeRebut)
+// Exports Excel des listes (liste filtrée envoyée par l'écran) : tout utilisateur connecté, comme les listes
+router.post('/exportDemandesRebut', exportDemandesRebut);
+router.post('/exportTpeRebuts', exportTpeRebuts);
+router.post('/exportPiecesRebut', exportPiecesRebut);
 
-module.exports = router
+module.exports = router

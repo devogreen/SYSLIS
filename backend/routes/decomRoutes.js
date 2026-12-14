@@ -25,6 +25,9 @@ const {
 const {
     reparerListeTpe, getAllReparationTpe, getOneReparationTpe, validerReparationTpe, livrerReparationTpe,
 } = require("../controllers/Decom/reparationTpeController")
+const {
+    exportTpeRepare, exportReparationsTpe, exportLivraisonsReparation, exportLivraisonsParamDecom,
+} = require("../controllers/Exports/exportsListesController")
 
 router.post('/faireDecom', role(R.DECOM), uploadAll.fields([
     { name: 'files' },
@@ -85,4 +88,9 @@ router.get('/getAllReparationTpe', getAllReparationTpe);
 router.get('/getOneReparationTpe/:id', accesModule('decom'), getOneReparationTpe);
 router.put('/validerReparationTpe/:id', role(R.SUPERVISION_REPARATION), validerReparationTpe);
 router.put('/livrerReparationTpe/:id', role(R.VERIFICATION_DECOM, R.REPARATION), livrerReparationTpe);
+// Exports Excel des listes (liste filtrée envoyée par l'écran) : tout utilisateur connecté, comme les listes
+router.post('/exportTpeRepare', exportTpeRepare);
+router.post('/exportReparationsTpe', exportReparationsTpe);
+router.post('/exportLivraisonsReparation', exportLivraisonsReparation);
+router.post('/exportLivraisonsParamDecom', exportLivraisonsParamDecom);
 module.exports = router
