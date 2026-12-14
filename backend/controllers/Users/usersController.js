@@ -6,7 +6,7 @@ const jwt = require("jsonwebtoken");
 const { validationResult } = require("express-validator");
 const cloudinary = require("../../config/clouddinaryConifg");
 const crypto = require("crypto")
-const { ROLE_SUPER_ADMIN } = require("../../middlewares/authMiddleware")
+const { ROLE_SUPER_ADMIN, ROLE_GESTION_PROFILS } = require("../../middlewares/authMiddleware")
 const sendMail = require("../../utils/emailSender")
 const { poserCookieSession, effacerCookieSession } = require("../../utils/session")
 
@@ -24,44 +24,91 @@ if (test_env) {
 
 /* ---------------------- Contrôles de la gestion des comptes ---------------------- */
 // (routes réservées aux rôles 5 / 39 : voir routes/usersRoutes.js)
+//
+// Règles (correction de l'élévation de droits, 09/12/2026) :
+// - Personne ne modifie ses propres rôles ni ses propres services. Exception : le super administrateur peut
+//   modifier les siens, sans pouvoir retirer son propre rôle super administrateur (pas de perte d'accès).
+// - Les rôles d'administration (ROLES_ADMIN) ne sont attribués ou retirés que par un super administrateur.
+// - Un compte qui possède un rôle d'administration n'est modifié ou supprimé que par un super administrateur
+//   (sauf son propre nom / e-mail).
+// - Rôles ou services absents de la requête = inchangés (une liste vide explicite les retire tous).
+// - Chaque changement de droits est écrit dans le journal serveur ([DROITS UTILISATEUR]).
+
+// Rôles d'administration : 5 = gestion des profils, 39 = super administrateur
+const ROLES_ADMIN = [ROLE_GESTION_PROFILS, ROLE_SUPER_ADMIN]
 
 const estSuperAdmin = (req) => Array.isArray(req.user?.roles) && req.user.roles.includes(ROLE_SUPER_ADMIN)
 
-// Liste d'identifiants entiers, sans doublon ; null si la valeur n'est pas une liste valide
+// Liste d'identifiants entiers, sans doublon, triée.
+// undefined si la valeur est absente (liste inchangée), null si elle n'est pas une liste valide.
 const listeIds = (valeur) => {
-    if (valeur === undefined || valeur === null) return []
+    if (valeur === undefined || valeur === null) return undefined
     if (!Array.isArray(valeur)) return null
     const ids = valeur.map((v) => Number(v))
     if (ids.some((id) => !Number.isInteger(id) || id <= 0)) return null
-    return [...new Set(ids)]
+    return [...new Set(ids)].sort((x, y) => x - y)
 }
 
-// Vérifie les rôles et services demandés pour un compte. Retourne { erreur } ou { roles, services }.
-// Seul un super administrateur peut attribuer le rôle super administrateur.
-const controlerRolesServices = async (req, userRoles, userServices) => {
+const memeListe = (a, b) => a.length === b.length && a.every((v, i) => v === b[i])
+
+// Identifiants présents dans une seule des deux listes
+const differences = (avant, apres) => [
+    ...avant.filter((id) => !apres.includes(id)),
+    ...apres.filter((id) => !avant.includes(id)),
+]
+
+// Vérifie les rôles et services demandés pour un compte (création : avant = listes vides).
+// Retourne { erreur, status } ou { roles, services } (undefined = inchangé).
+const controlerRolesServices = async (req, userRoles, userServices, rolesAvant = []) => {
     const roles = listeIds(userRoles)
     const services = listeIds(userServices)
     if (roles === null) return { erreur: "Liste de rôles invalide." }
     if (services === null) return { erreur: "Liste de services invalide." }
-    if (roles.includes(ROLE_SUPER_ADMIN) && !estSuperAdmin(req)) {
-        return { status: 403, erreur: "Seul un super administrateur peut attribuer le rôle super administrateur." }
+    if (roles !== undefined && !estSuperAdmin(req)) {
+        const rolesAdminModifies = differences(rolesAvant, roles).filter((id) => ROLES_ADMIN.includes(id))
+        if (rolesAdminModifies.length) {
+            return {
+                status: 403,
+                erreur: "Seul un super administrateur peut attribuer ou retirer les rôles d'administration (gestion des profils, super administrateur).",
+            }
+        }
     }
-    if (roles.length) {
+    if (roles?.length) {
         const existants = await prisma.roles.count({ where: { id_role: { in: roles } } })
         if (existants !== roles.length) return { erreur: "Un des rôles demandés n'existe pas." }
     }
-    if (services.length) {
+    if (services?.length) {
         const existants = await prisma.services.count({ where: { id: { in: services } } })
         if (existants !== services.length) return { erreur: "Un des services demandés n'existe pas." }
     }
     return { roles, services }
 }
 
-// Un compte super administrateur ne peut être modifié ou supprimé que par un super administrateur
+// Un compte qui possède un rôle d'administration ne peut être modifié ou supprimé que par un super administrateur.
+// Son propre compte n'est pas concerné ici : il suit la règle « pas de modification de ses propres droits ».
 const cibleProtegee = async (req, idCible) => {
     if (estSuperAdmin(req)) return false
-    const role = await prisma.user_roles.findFirst({ where: { user_id: idCible, role_id: ROLE_SUPER_ADMIN } })
+    if (idCible === req.user.id_user) return false
+    const role = await prisma.user_roles.findFirst({ where: { user_id: idCible, role_id: { in: ROLES_ADMIN } } })
     return Boolean(role)
+}
+
+// Journal serveur des changements de droits (une ligne par opération)
+const nomCompte = (u) => `${u?.username || u?.email || '?'} (${u?.id_user ?? '?'})`
+const journaliserDroits = async (req, action, cible, details = {}) => {
+    try {
+        const auteur = await prisma.users.findUnique({
+            where: { id_user: req.user.id_user },
+            select: { id_user: true, username: true, email: true },
+        })
+        const morceaux = [`[DROITS UTILISATEUR] ${new Date().toISOString()}`, action, `compte ${nomCompte(cible)}`]
+        if (details.roles) morceaux.push(`rôles ${details.roles[0].join(',') || '-'} -> ${details.roles[1].join(',') || '-'}`)
+        if (details.services) morceaux.push(`services ${details.services[0].join(',') || '-'} -> ${details.services[1].join(',') || '-'}`)
+        morceaux.push(`par ${nomCompte(auteur)}`)
+        console.info(morceaux.join(' | '))
+    } catch (error) {
+        console.error("Erreur lors de la journalisation des droits :", error)
+    }
 }
 
 const texteValide = (v) => typeof v === 'string' && v.trim() !== ''
@@ -124,38 +171,37 @@ const register = async (req, res) => {
             return res.status(400).json({ message: "L'email existe déjà" });
         }
 
-        // Create user (sans mot de passe : la connexion est impossible tant que le lien n'a pas été utilisé)
-        const newUser = await prisma.users.create({
-            data: {
-                fullname: fullname,
-                username: username,
-                email: email,
-                password: null,
-                created_at: new Date(),
-            }
-        });
+        const rolesCrees = controle.roles ?? []
+        const servicesCrees = controle.services ?? []
 
-        // Create user-services
+        // Compte, rôles et services créés ensemble (sans mot de passe : la connexion est impossible
+        // tant que le lien n'a pas été utilisé)
+        const newUser = await prisma.$transaction(async (tx) => {
+            const cree = await tx.users.create({
+                data: {
+                    fullname: fullname,
+                    username: username,
+                    email: email,
+                    password: null,
+                    created_at: new Date(),
+                    created_by: req.user.id_user,
+                }
+            });
+            if (rolesCrees.length) {
+                await tx.user_roles.createMany({
+                    data: rolesCrees.map(roleId => ({ user_id: cree.id_user, role_id: roleId })),
+                });
+            }
+            if (servicesCrees.length) {
+                await tx.user_services.createMany({
+                    data: servicesCrees.map(serviceId => ({ user_id: cree.id_user, service_id: serviceId })),
+                });
+            }
+            return cree
+        })
 
         const userId = newUser.id_user
-
-        if (controle.roles.length) {
-            await prisma.user_roles.createMany({
-                data: controle.roles.map(roleId => ({
-                    user_id: userId,
-                    role_id: roleId,
-                })),
-            });
-        }
-
-        if (controle.services.length) {
-            await prisma.user_services.createMany({
-                data: controle.services.map(serviceId => ({
-                    user_id: userId,
-                    service_id: serviceId,
-                })),
-            });
-        }
+        await journaliserDroits(req, 'création', newUser, { roles: [[], rolesCrees], services: [[], servicesCrees] })
 
         /* ********************* MAIL D'INVITATION À L'UTILISATEUR NOUVELLEMENT AJOUTÉ *********************** */
         // Lien à usage unique, valable 24 h, pour choisir son mot de passe. Aucun mot de passe n'est envoyé par mail.
@@ -232,7 +278,7 @@ const login = async (req, res) => {
 const updateUser = async (req, res) => {
     try {
         const { id } = req.params;
-        const { fullname, username, email, userServices, userRoles, mailChecked } = req.body;
+        const { fullname, username, email, userServices, userRoles, mailChecked} = req.body;
 
         const idCible = parseInt(id)
         if (!Number.isInteger(idCible)) {
@@ -248,10 +294,34 @@ const updateUser = async (req, res) => {
         if (await cibleProtegee(req, idCible)) {
             return res.status(403).json({ message: "Seul un super administrateur peut modifier ce compte." });
         }
-        const controle = await controlerRolesServices(req, userRoles, userServices)
+
+        // Droits actuels du compte
+        const [lignesRoles, lignesServices] = await Promise.all([
+            prisma.user_roles.findMany({ where: { user_id: idCible }, select: { role_id: true } }),
+            prisma.user_services.findMany({ where: { user_id: idCible }, select: { service_id: true } }),
+        ])
+        const rolesAvant = lignesRoles.map((r) => r.role_id).sort((x, y) => x - y)
+        const servicesAvant = lignesServices.map((r) => r.service_id).sort((x, y) => x - y)
+
+        const controle = await controlerRolesServices(req, userRoles, userServices, rolesAvant)
         if (controle.erreur) {
             return res.status(controle.status || 400).json({ message: controle.erreur });
         }
+        const rolesApres = controle.roles ?? rolesAvant
+        const servicesApres = controle.services ?? servicesAvant
+        const rolesModifies = !memeListe(rolesAvant, rolesApres)
+        const servicesModifies = !memeListe(servicesAvant, servicesApres)
+
+        // Son propre compte : pas de changement de ses droits (le super administrateur garde au moins son rôle 39)
+        if (idCible === req.user.id_user) {
+            if (!estSuperAdmin(req) && (rolesModifies || servicesModifies)) {
+                return res.status(403).json({ message: "Vous ne pouvez pas modifier vos propres rôles ou services. Demandez à un administrateur." });
+            }
+            if (rolesAvant.includes(ROLE_SUPER_ADMIN) && !rolesApres.includes(ROLE_SUPER_ADMIN)) {
+                return res.status(403).json({ message: "Vous ne pouvez pas retirer votre propre rôle super administrateur." });
+            }
+        }
+
         // L'e-mail sert d'identifiant de connexion : il ne doit pas déjà appartenir à un autre compte
         if (email !== undefined && email !== user.email) {
             if (!texteValide(email)) {
@@ -263,48 +333,49 @@ const updateUser = async (req, res) => {
             }
         }
 
-        // Rôles actuels : si les droits ou l'e-mail changent, les sessions ouvertes du compte sont fermées
-        const rolesAvant = (await prisma.user_roles.findMany({ where: { user_id: idCible } })).map((r) => r.role_id).sort((x, y) => x - y)
-        const rolesApres = [...controle.roles].sort((x, y) => x - y)
-        const droitsModifies = rolesAvant.join(',') !== rolesApres.join(',')
+        // Si les droits (rôles, services) ou l'e-mail changent, les sessions ouvertes du compte sont fermées
+        const droitsModifies = rolesModifies || servicesModifies
             || (email !== undefined && email !== user.email)
 
         const dataToUpdate = {
             fullname,
             username,
             email,
+            updated_at: new Date(),
+            updated_by: req.user.id_user,
             ...(droitsModifies ? { token_version: { increment: 1 } } : {}),
         }
 
-        const updatedUser = await prisma.users.update({
-            where: { id_user: parseInt(id) },
-            data: dataToUpdate
+        // Compte, rôles et services modifiés ensemble : jamais de compte laissé sans ses rôles en cas d'erreur
+        const updatedUser = await prisma.$transaction(async (tx) => {
+            const modifie = await tx.users.update({
+                where: { id_user: idCible },
+                data: dataToUpdate
+            })
+            if (rolesModifies) {
+                await tx.user_roles.deleteMany({ where: { user_id: idCible } })
+                if (rolesApres.length) {
+                    await tx.user_roles.createMany({
+                        data: rolesApres.map(roleId => ({ user_id: idCible, role_id: roleId })),
+                    });
+                }
+            }
+            if (servicesModifies) {
+                await tx.user_services.deleteMany({ where: { user_id: idCible } })
+                if (servicesApres.length) {
+                    await tx.user_services.createMany({
+                        data: servicesApres.map(serviceId => ({ user_id: idCible, service_id: serviceId })),
+                    });
+                }
+            }
+            return modifie
         })
 
-        await prisma.user_roles.deleteMany({
-            where: { user_id: parseInt(id) }
-        })
-
-        await prisma.user_services.deleteMany({
-            where: { user_id: parseInt(id) }
-        })
-
-        if (controle.roles.length) {
-            await prisma.user_roles.createMany({
-                data: controle.roles.map(roleId => ({
-                    user_id: idCible,
-                    role_id: roleId,
-                })),
-            });
-        }
-
-        if (controle.services.length) {
-            await prisma.user_services.createMany({
-                data: controle.services.map(serviceId => ({
-                    user_id: idCible,
-                    service_id: serviceId,
-                })),
-            });
+        if (rolesModifies || servicesModifies) {
+            await journaliserDroits(req, 'modification', user, {
+                ...(rolesModifies ? { roles: [rolesAvant, rolesApres] } : {}),
+                ...(servicesModifies ? { services: [servicesAvant, servicesApres] } : {}),
+            })
         }
 
         /* ********************* GESTION DE MAIL A L'UTILISATEUR NOUVELEMENT AJOUTE *********************** */
@@ -357,10 +428,11 @@ const deleteUser = async (req, res) => {
         }
         // Suppression logique : l'historique (livraisons, demandes, stocks...) référence l'utilisateur.
         // Un compte supprimé ne peut plus se connecter et ses sessions en cours sont refusées.
-        const resultat = await prisma.users.updateMany({ where: { id_user: idCible }, data: { is_deleted: 1, token_version: { increment: 1 } } });
+        const resultat = await prisma.users.updateMany({ where: { id_user: idCible }, data: { is_deleted: 1, token_version: { increment: 1 }, updated_at: new Date(), updated_by: req.user.id_user } });
         if (resultat.count === 0) {
             return res.status(404).json({ message: "Utilisateur introuvable." });
         }
+        await journaliserDroits(req, 'suppression', { id_user: idCible })
         res.status(200).json({ message: "Utilisateur supprimé avec succès." });
     } catch (error) {
         console.error(error);
@@ -554,12 +626,21 @@ const getAllUsers = async (req, res) => {
     }
 }
 
+// Rôles d'un compte : son propre compte, ou tout compte pour la gestion des comptes (5) et le super administrateur.
+// Les écrans lisent les rôles de l'utilisateur connecté dans la session (/me) : cette route sert au profil et à l'administration.
 const getUserRoles = async (req, res) => {
     try {
-        const { id } = req.params;
+        const idCible = parseInt(req.params.id);
+        if (!Number.isInteger(idCible)) {
+            return res.status(400).json({ message: "Identifiant invalide." });
+        }
+        const gestionnaire = Array.isArray(req.user?.roles) && req.user.roles.some((r) => ROLES_ADMIN.includes(r))
+        if (idCible !== req.user?.id_user && !gestionnaire) {
+            return res.status(403).json({ message: "Vous n'avez pas les droits pour consulter les rôles de ce compte." });
+        }
 
         const user_roles = await prisma.user_roles.findMany({
-            where: { user_id: parseInt(id) },
+            where: { user_id: idCible },
             include: { roles: true }
         })
 
@@ -684,4 +765,4 @@ module.exports = {
     getAllUserServices,
     getOneUser,
     getUserServices,
-}
+}

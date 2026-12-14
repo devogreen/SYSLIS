@@ -10,6 +10,8 @@ import { Modal } from "../../ui/modal/index.tsx";
 import { ProgressSpinner } from "primereact/progressspinner";
 
 import { Users } from "../../../backend/users/Users.js";
+import { useAuth } from "../../../context/AuthContext";
+import { ROLE_SUPER_ADMIN, ROLES_ADMIN } from "../../../accesPages";
 
 export default function ModifyProfilInputs() {
 
@@ -41,6 +43,25 @@ export default function ModifyProfilInputs() {
 
     const [mailChecked, setMailCheck] = useState(true)
 
+    // Règles de modification des droits (le serveur les applique aussi, voir usersController) :
+    // - son propre compte : rôles et services en lecture seule (sauf super administrateur, qui garde son rôle 39) ;
+    // - rôles d'administration (5, 39) : modifiables seulement par un super administrateur ;
+    // - compte qui possède un rôle d'administration : modifiable seulement par un super administrateur.
+    const { user: connecte } = useAuth();
+    const estSuperAdmin = (connecte?.roleList || []).map(Number).includes(ROLE_SUPER_ADMIN);
+    const estMonCompte = connecte?.id != null && String(connecte.id) === String(id);
+    const [rolesInitiaux, setRolesInitiaux] = useState([])
+    const compteAdmin = rolesInitiaux.some((r) => ROLES_ADMIN.includes(r));
+    const compteVerrouille = !estSuperAdmin && !estMonCompte && compteAdmin;
+    const droitsVerrouilles = compteVerrouille || (estMonCompte && !estSuperAdmin);
+    const roleNonModifiable = (roleId) =>
+        droitsVerrouilles
+        || (!estSuperAdmin && ROLES_ADMIN.includes(roleId))
+        || (estMonCompte && roleId === ROLE_SUPER_ADMIN && rolesInitiaux.includes(ROLE_SUPER_ADMIN));
+    // Rôles d'administration masqués pour un non super administrateur, sauf ceux déjà portés par le compte
+    const rolesAffiches = roles.filter((role) =>
+        estSuperAdmin || !ROLES_ADMIN.includes(role.id_role) || rolesInitiaux.includes(role.id_role));
+
     useEffect( ()=>{
         const fetchUserInfos = async () => {
             try{
@@ -66,6 +87,7 @@ export default function ModifyProfilInputs() {
                     return role.id_role
                 })
                 setSelectedRoles(roles_id)
+                setRolesInitiaux(roles_id)
 
                 const userServices_data = await userData.getUserServices(id)
                 console.log(userServices_data)
@@ -84,6 +106,7 @@ export default function ModifyProfilInputs() {
     },[])
 
     const handleSelectRole = (roleId) => {
+        if (roleNonModifiable(roleId)) return
         setSelectedRoles((prevSelected) =>
         prevSelected.includes(roleId)
             ? prevSelected.filter((id) => id !== roleId)
@@ -92,6 +115,7 @@ export default function ModifyProfilInputs() {
     };
 
     const handleSelectService = (serviceId) => {
+        if (droitsVerrouilles) return
         setSelectedServices((prevSelected) =>
         prevSelected.includes(serviceId)
             ? prevSelected.filter((id) => id !== serviceId)
@@ -170,10 +194,10 @@ export default function ModifyProfilInputs() {
             console.log("Erreur dans la modification de l'utilisateur : ",error)
             Swal.fire({
                 title: "Attention",
-                text: "Une erreur est survenue lors de la modification de l'utilisateur.",
+                text: error?.message || "Une erreur est survenue lors de la modification de l'utilisateur.",
                 icon: "warning"
             });
-            navigate('/tous-les-utilisateurs');
+            // On reste sur le formulaire pour corriger
         } finally{
             setLoadindCreate(false)
         }
@@ -229,6 +253,15 @@ export default function ModifyProfilInputs() {
                                                         setPasswordUser(value)
                                                     }}  />
                                                 </div> */}
+                                                {compteVerrouille ? (
+                                                    <div className="text-sm text-warning-700 bg-warning-50 border border-warning-300 rounded-lg p-3">
+                                                        Ce compte possède un rôle d'administration : seul un super administrateur peut le modifier.
+                                                    </div>
+                                                ) : droitsVerrouilles ? (
+                                                    <div className="text-sm text-gray-700 bg-gray-100 border border-gray-300 rounded-lg p-3">
+                                                        Vos rôles et services sont gérés par un administrateur : vous pouvez modifier votre nom et votre e-mail.
+                                                    </div>
+                                                ) : null}
                                                 <div>
                                                     <span className="text-md text-gray-700 font-medium px-0.5 border border-gray-500 rounded">Services utilisateur</span>
                                                     <div className="grid grid-cols-2">
@@ -240,6 +273,7 @@ export default function ModifyProfilInputs() {
                                                                     <div key={service.id} className="flex items-center gap-3 my-2">
                                                                         <Checkbox
                                                                             checked={selectedServices.includes(service.id)}
+                                                                            disabled={droitsVerrouilles}
                                                                             onChange={() => handleSelectService(service.id)}
                                                                             label={nomService} 
                                                                         />
@@ -252,7 +286,7 @@ export default function ModifyProfilInputs() {
                                                 <div className="">
                                                     <span className="text-md text-gray-700 font-medium px-0.5 border border-gray-500 rounded">Rôles utilisateur</span>
                                                     <div className="grid grid-cols-2">
-                                                        {roles.map((role =>{
+                                                        {rolesAffiches.map((role =>{
                                                             const nomRole = role.nom_role.split("_").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 
                                                             return(
@@ -260,6 +294,7 @@ export default function ModifyProfilInputs() {
                                                                     <div key={role.id_role} className="flex items-center gap-3 my-2">
                                                                         <Checkbox
                                                                             checked={selectedRoles.includes(role.id_role)}
+                                                                            disabled={roleNonModifiable(role.id_role)}
                                                                             onChange={() => handleSelectRole(role.id_role)}
                                                                             label={nomRole} 
                                                                         />
@@ -275,7 +310,7 @@ export default function ModifyProfilInputs() {
                                                     </span>
                                                 </div>
                                                 <div className='w-full mt-6 flex justify-center items-center'>
-                                                    {loadingCreate ? 
+                                                    {compteVerrouille ? null : loadingCreate ? 
                                                         (
                                                             <span className="">
                                                                 <ProgressSpinner style={{width: '50px', height: '50px'}} strokeWidth="8" animationDuration=".5s" />

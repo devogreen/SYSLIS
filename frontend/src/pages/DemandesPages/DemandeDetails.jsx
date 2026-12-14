@@ -18,6 +18,8 @@ import Input from '../../components/form/input/InputField';
 import { Calendar } from 'primereact/calendar';
 import { Dropdown } from 'primereact/dropdown';
 import { addLocale } from "primereact/api";
+import { useAuth } from "../../context/AuthContext";
+import { R, aUnRole } from "../../roles";
 
 addLocale('fr', {
     firstDayOfWeek: 1,
@@ -34,6 +36,7 @@ export default function DemandeDetails() {
     const stock = new Stock()
     const { id } = useParams();
     const user_id = localStorage.getItem('id')
+    const { user: connecte } = useAuth(); // rôles de la session (voir roles.js)
     const usersData = new Users()
     const livraisonData = new ProductDeliveries()
     const navigate = useNavigate();
@@ -77,7 +80,6 @@ export default function DemandeDetails() {
     const [userRoles, setUserRoles] = useState([])
     const [isCompleted, setIsCompleted] = useState(false)
     const [isValidateur, setIsValidateur] = useState(false)
-    const [isModificateur, setIsModificateur] = useState(false)
     const [isDemandeur, setIsDemandeur] = useState(false)
     const [isLivreur, setIsLivreur] = useState(false)
     const [isReception, setIsReception] = useState(false)
@@ -182,14 +184,8 @@ export default function DemandeDetails() {
                 try {
                     setLoading(true);
 
-                    let userRoles_data = await usersData.getUserRoles(parseInt(user_id))
-                    const roles_id = userRoles_data.roles.map((role) => {
-                        return role.id_role
-                    })
+                    const roles_id = connecte?.roleList || []
                     setUserRoles(roles_id)
-                    if (roles_id.includes(6)) {
-                        setIsModificateur(true)
-                    }
 
                     const demandeData = await demandes.getOneDemande(id);
                     const demandeForm = demandeData.forms
@@ -227,7 +223,7 @@ export default function DemandeDetails() {
                             item.quantite_piece > 0
                     })
                     setStocksPiece(stocks)
-                    if (roles_id.includes(7) && stocks.length == 0) {
+                    if (aUnRole(roles_id, R.GESTION_STOCK) && stocks.length == 0) {
                         setIsGestionStock(true)
                     }
 
@@ -239,10 +235,10 @@ export default function DemandeDetails() {
                     const reception = demandeData.reception_piece[indexReception]
 
                     if (demandeData.statut_demande == 'en_cours') {
-                        if (roles_id.includes(4)) {
+                        if (aUnRole(roles_id, R.VALIDATION)) {
                             setIsValidateur(true)
                         }
-                        if (roles_id.includes(3)) {
+                        if (aUnRole(roles_id, R.DEMANDE)) {
                             setIsDemandeur(true)
                         }
                         setAttente(true)
@@ -291,7 +287,7 @@ export default function DemandeDetails() {
                                 const receptionForm = reception.forms
                             } else {
                                 const enAttente = suivi ? suivi.enAttente : 1
-                                if (roles_id.includes(12) && enAttente > 0) {
+                                if (aUnRole(roles_id, R.RECEPTION_PIECE) && enAttente > 0) {
                                     setIsReception(true)
                                 }
                                 if (demandeData.reception_piece.length > 0) {
@@ -303,7 +299,7 @@ export default function DemandeDetails() {
 
                     }
                     else if (demandeData.statut_demande == 'retourne') {
-                        if (roles_id.includes(3)) {
+                        if (aUnRole(roles_id, R.DEMANDE)) {
                             setIsDemandeur(true)
                         }
                         setActionButtons(false)
@@ -999,16 +995,6 @@ export default function DemandeDetails() {
                                                                     </button>
                                                                 </>
                                                             )}
-                                                        </>
-                                                    ) : (
-                                                        <></>
-                                                    )}
-                                                    {isModificateur ? (
-                                                        <>
-                                                            <Link to={`/modification-admin-demande/${demandeDetails.id}`} className='bg-gray-100 rounded py-3 px-5 h-8 w-full flex items-center hover:bg-gray-200'>
-                                                                <span className='mr-4'><i className="pi pi-cog"></i></span>
-                                                                <span className='text-sm text-gray-700 font-medium'>Modification Admin</span>
-                                                            </Link>
                                                         </>
                                                     ) : (
                                                         <></>

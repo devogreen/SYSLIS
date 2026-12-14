@@ -4,6 +4,7 @@ const puppeteer = require("puppeteer");
 const fs = require("fs");
 const path = require("path");
 const prisma = require('../../prisma/client');
+const { ROLE_SUPER_ADMIN } = require("../../middlewares/authMiddleware");
 const {
     toModelId,
     verifierModelesExistants,
@@ -26,15 +27,16 @@ const ROLE_CORRECTION_MODELE = 27
 
 const toBoolean = (value) => value === true || value === 'true' || value === '1' || value === 1
 
+// Le super administrateur passe toujours (comme sur les routes : voir middlewares/droitsActions.js)
 const aLeRole = async (userId, roleId) => {
     const role = await prisma.user_roles.findFirst({
-        where: { user_id: parseInt(userId), role_id: roleId },
+        where: { user_id: parseInt(userId), role_id: { in: [roleId, ROLE_SUPER_ADMIN] } },
     })
     return Boolean(role)
 }
 
 // Contrôle des droits : la correction d'un modèle et toute modification sans changement de statut
-// sont réservées au rôle 27. Retourne { status, message } en cas de refus, sinon null.
+// sont réservées au rôle 27 (et au super administrateur). Retourne { status, message } en cas de refus, sinon null.
 const controlerDroitsModele = async (utilisateur, { changerStatut, corriger }) => {
     if (changerStatut && !corriger) return null
     if (await aLeRole(utilisateur.id_user, ROLE_CORRECTION_MODELE)) return null

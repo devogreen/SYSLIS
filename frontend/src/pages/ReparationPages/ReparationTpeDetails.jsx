@@ -15,10 +15,12 @@ import { ProgressSpinner } from "primereact/progressspinner";
 import Label from "../../components/form/Label";
 import TextArea from "../../components/form/input/TextArea";
 import Swal from "sweetalert2";
+import { useAuth } from "../../context/AuthContext";
+import { R, aUnRole } from "../../roles";
 
 // Rôles (id_role) : validation par la supervision réparation (37), livraison par la maintenance (25) ou la réparation (35)
-const ROLE_VALIDATION_ID = 37
-const ROLES_LIVRAISON_IDS = [25, 35]
+const ROLE_VALIDATION_ID = R.SUPERVISION_REPARATION
+const ROLES_LIVRAISON_IDS = [R.VERIFICATION_DECOM, R.REPARATION]
 
 export const STATUTS_LOT = {
     en_reparation: { label: 'en réparation', className: 'bg-warning-100 text-warning-300' },
@@ -52,6 +54,7 @@ export default function ReparationTpeDetails() {
     const userData = new Users()
     const { id } = useParams()
     const userId = localStorage.getItem('id');
+    const { user: connecte } = useAuth(); // rôles de la session (voir roles.js)
     const navigate = useNavigate()
 
     const [loadingData, setLoadingData] = useState(false)
@@ -89,10 +92,9 @@ export default function ReparationTpeDetails() {
                     setSnValides(new Set(JSON.parse(validation.liste_sn || '[]').map((item) => String(item.sn))))
                 }
 
-                const rolesData = await userData.getUserRoles(userId)
-                const ids = (rolesData.roles || []).map((r) => r.id_role)
-                setIsValidateur(ids.includes(ROLE_VALIDATION_ID))
-                setIsLivreur(ids.some((r) => ROLES_LIVRAISON_IDS.includes(r)))
+                const ids = connecte?.roleList || []
+                setIsValidateur(aUnRole(ids, ROLE_VALIDATION_ID))
+                setIsLivreur(aUnRole(ids, ...ROLES_LIVRAISON_IDS))
             } catch (error) {
                 setErrorData('Erreur de données !')
                 console.log('Erreur de données: ', error)

@@ -13,6 +13,8 @@ import { Users } from "../../backend/users/Users";
 
 import { DataTable } from 'primereact/datatable';
 import { Column } from 'primereact/column';
+import { useAuth } from "../../context/AuthContext";
+import { R, aUnRole } from "../../roles";
 
 export default function TpeRebutDetails() {
 
@@ -21,6 +23,7 @@ export default function TpeRebutDetails() {
     const userData = new Users()
     const { id } = useParams()
     const userId = localStorage.getItem('id')
+    const { user: connecte } = useAuth(); // rôles de la session (voir roles.js)
     const navigate = useNavigate()
 
     const [terminalSn, setTerminalSn] = useState('')
@@ -120,16 +123,13 @@ export default function TpeRebutDetails() {
                 const usersData = await userData.getAllUsers()
                 setAllUsers(usersData)
 
-                const rolesData = await userData.getUserRoles(userId)
-                const nomRoles = rolesData.roles.map((item) => {
-                    return item.nom_role
-                })
+                const roles_id = connecte?.roleList || []
 
-                if (nomRoles.includes('admin_rebut')) {
+                if (aUnRole(roles_id, R.ADMIN_REBUT)) {
                     setIsAdmin(true)
                 }
 
-                if (nomRoles.includes('gestion_rebut')) {
+                if (aUnRole(roles_id, R.GESTION_REBUT)) {
                     setIsGestion(true)
                 }
             } catch (error) {

@@ -23,6 +23,8 @@ import { addLocale } from "primereact/api";
 import { Stock } from "../../backend/stock/Stock";
 import { set } from "date-fns";
 import { Rebut } from "../../backend/rebut/Rebut";
+import { useAuth } from "../../context/AuthContext";
+import { R, aUnRole } from "../../roles";
 
 addLocale('fr', {
     firstDayOfWeek: 1,
@@ -39,6 +41,7 @@ export default function DemandeRebutDetails() {
     const stockData = new Stock()
     const { id } = useParams()
     const userId = localStorage.getItem('id');
+    const { user: connecte } = useAuth(); // rôles de la session (voir roles.js)
     const navigate = useNavigate()
     const filesData = new FilesHandler()
 
@@ -155,10 +158,7 @@ export default function DemandeRebutDetails() {
                     setDateRegul(rebutForm.last_modified_at)
                 }
 
-                const rolesData = await userData.getUserRoles(userId)
-                const nomRoles = rolesData.roles.map((item) => {
-                    return item.nom_role
-                })
+                const roles_id = connecte?.roleList || []
 
                 const indexValidation = rebut.validation_rebut.filter((item) => { return item.type == 'validation' }).length - 1
                 const validation = rebut.validation_rebut[indexValidation]
@@ -172,23 +172,23 @@ export default function DemandeRebutDetails() {
                     setStatutRebut('en cours')
                     setStatutClass('text-center text-xs font-semibold rounded-xl p-0.5 px-1 bg-warning-100 text-warning-300')
                     setIsEnAttente(true)
-                    if (nomRoles.includes('gestion_rebut')) {
+                    if (aUnRole(roles_id, R.GESTION_REBUT)) {
                         setIsGestion(true)
                     }
-                    if (nomRoles.includes('demande_rebut')) {
+                    if (aUnRole(roles_id, R.DEMANDE_REBUT)) {
                         setIsDemandeur(true)
                     }
-                    if (nomRoles.includes('validation_rebut')) {
+                    if (aUnRole(roles_id, R.VALIDATION_REBUT)) {
                         setIsValidateur(true)
                     }
                 } else if (statut == 'retourne') {
                     setStatutRebut('retourné')
                     setStatutClass('text-center text-xs font-semibold rounded-xl p-0.5 px-1 bg-red-100 text-red-300')
 
-                    if (nomRoles.includes('demande_rebut')) {
+                    if (aUnRole(roles_id, R.DEMANDE_REBUT)) {
                         setIsDemandeur(true)
                     }
-                    if (nomRoles.includes('validation_rebut')) {
+                    if (aUnRole(roles_id, R.VALIDATION_REBUT)) {
                         setIsValidateur(true)
                     }
                 } else if (statut == 'valide') {
@@ -197,10 +197,10 @@ export default function DemandeRebutDetails() {
                     setStatutClass('text-center text-xs font-semibold rounded-xl p-0.5 px-1 bg-blue-100 text-blue-300')
                     const listeValide = JSON.parse(validation.liste_rebut)
                     setListeValidee(listeValide)
-                    if (nomRoles.includes('demande_rebut')) {
+                    if (aUnRole(roles_id, R.DEMANDE_REBUT)) {
                         setIsDemandeur(true)
                     }
-                    if (nomRoles.includes('validation_rebut')) {
+                    if (aUnRole(roles_id, R.VALIDATION_REBUT)) {
                         setIsValidateur(true)
                     }
                 } else if (statut == 'clos') {

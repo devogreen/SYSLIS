@@ -7,6 +7,7 @@
 // cible déjà une personne (propriétaires de stock, service demandeur, créateur), on l'applique aussi.
 // Un élément disparaît tout seul dès que l'action est faite (aucun état « vu » stocké).
 const prisma = require('../../prisma/client');
+const { R } = require('../../middlewares/droitsActions');
 
 /* ------------------------------- Constantes ------------------------------- */
 
@@ -23,32 +24,28 @@ const CHEMINS = {
     demandesQr: '/toutes-les-demandes-qr',
 }
 
-// Rôles (user_roles.role_id) — mêmes valeurs que les contrôleurs et les écrans
+// Rôles (user_roles.role_id), repris de la table unique R (middlewares/droitsActions.js).
+// Toujours testés par id : un renommage de roles.nom_role ne doit rien casser.
+// Le super administrateur n'est pas ajouté ici : les bulles ne concernent que les acteurs de chaque étape.
 const ROLES = {
-    DEMANDEUR_STOCK: 3,
-    VALIDATEUR_STOCK: 4,
-    RECEPTION_STOCK: 12,
-    DEMANDEUR_QR: 15,
-    GENERATION_QR: 16,
-    IMPRESSION_QR: 17,
-    LIVRAISON_QR: 18,
-    RECEPTION_QR: 19,
-    VERIFICATION_DECOM: 25,
-    REPARATION: 35,
-    RECEPTION_REPARATION: 36,
-    SUPERVISION_REPARATION: 37,
-}
-
-// Rôles que les écrans testent par leur nom (roles.nom_role)
-const NOMS_ROLES = {
-    DECOM: 'decom',
-    RECEPTION_DECOM: 'reception_decom',
-    VALIDATION_DECOM: 'validation_decom',
-    VERIFICATION_DECOM: 'verification_decom',
-    CLOTURE_DECOM: 'cloture_decom',
-    DEMANDE_REBUT: 'demande_rebut',
-    VALIDATION_REBUT: 'validation_rebut',
-    REPARATION: 'reparation',
+    DEMANDEUR_STOCK: R.DEMANDE,
+    VALIDATEUR_STOCK: R.VALIDATION,
+    RECEPTION_STOCK: R.RECEPTION_PIECE,
+    DEMANDEUR_QR: R.DEMANDE_QR,
+    GENERATION_QR: R.GENERATEUR_QR,
+    IMPRESSION_QR: R.IMPRESSION_QR,
+    LIVRAISON_QR: R.LIVRAISON_QR,
+    RECEPTION_QR: R.RECEPTION_QR,
+    DECOM: R.DECOM,
+    RECEPTION_DECOM: R.RECEPTION_DECOM,
+    VALIDATION_DECOM: R.VALIDATION_DECOM,
+    VERIFICATION_DECOM: R.VERIFICATION_DECOM,
+    CLOTURE_DECOM: R.CLOTURE_DECOM,
+    DEMANDE_REBUT: R.DEMANDE_REBUT,
+    VALIDATION_REBUT: R.VALIDATION_REBUT,
+    REPARATION: R.REPARATION,
+    RECEPTION_REPARATION: R.RECEPTION_REPARATION,
+    SUPERVISION_REPARATION: R.SUPERVISION_REPARATION,
 }
 
 const STATUTS_DEMANDE_LIVRABLES = ['valide', 'partiel']
@@ -284,13 +281,13 @@ const REGLES = [
 
     /* ----- Décommissionnements ----- */
     ...[
-        { cle: 'decom_reception', role: NOMS_ROLES.RECEPTION_DECOM, statuts: ['en_cours'], libelle: 'Décoms à réceptionner' },
-        { cle: 'decom_retour', role: NOMS_ROLES.DECOM, statuts: ['retourne'], libelle: 'Décoms retournés à corriger' },
-        { cle: 'decom_validation', role: NOMS_ROLES.VALIDATION_DECOM, statuts: ['recu'], libelle: 'Décoms à valider' },
-        { cle: 'decom_transmission', role: NOMS_ROLES.VALIDATION_DECOM, statuts: ['valide_decom'], libelle: 'Décoms à transmettre à la maintenance' },
-        { cle: 'decom_reception_maintenance', role: NOMS_ROLES.VERIFICATION_DECOM, statuts: ['transmis_decom'], libelle: 'Décoms transmis à réceptionner (maintenance)' },
-        { cle: 'decom_verification', role: NOMS_ROLES.VERIFICATION_DECOM, statuts: ['verification'], libelle: 'Décoms en vérification technique' },
-        { cle: 'decom_cloture', role: NOMS_ROLES.CLOTURE_DECOM, statuts: ['complet'], libelle: 'Décoms à clôturer' },
+        { cle: 'decom_reception', role: ROLES.RECEPTION_DECOM, statuts: ['en_cours'], libelle: 'Décoms à réceptionner' },
+        { cle: 'decom_retour', role: ROLES.DECOM, statuts: ['retourne'], libelle: 'Décoms retournés à corriger' },
+        { cle: 'decom_validation', role: ROLES.VALIDATION_DECOM, statuts: ['recu'], libelle: 'Décoms à valider' },
+        { cle: 'decom_transmission', role: ROLES.VALIDATION_DECOM, statuts: ['valide_decom'], libelle: 'Décoms à transmettre à la maintenance' },
+        { cle: 'decom_reception_maintenance', role: ROLES.VERIFICATION_DECOM, statuts: ['transmis_decom'], libelle: 'Décoms transmis à réceptionner (maintenance)' },
+        { cle: 'decom_verification', role: ROLES.VERIFICATION_DECOM, statuts: ['verification'], libelle: 'Décoms en vérification technique' },
+        { cle: 'decom_cloture', role: ROLES.CLOTURE_DECOM, statuts: ['complet'], libelle: 'Décoms à clôturer' },
     ].map((etape) => regleSimple({
         cle: etape.cle,
         chemin: CHEMINS.decoms,
@@ -379,7 +376,7 @@ const REGLES = [
     ...[
         { cle: 'repare_reception', statut: 'en_cours', libelle: 'Livraisons de TPE réparés à réceptionner', actif: (ctx) => ctx.aRole(ROLES.RECEPTION_REPARATION) },
         { cle: 'repare_cloture', statut: 'livre', libelle: 'Livraisons de TPE réparés à clôturer', actif: (ctx) => ctx.aRole(ROLES.RECEPTION_REPARATION) },
-        { cle: 'repare_retour', statut: 'retourne', libelle: 'Livraisons de TPE réparés retournées', actif: (ctx) => ctx.aRole(NOMS_ROLES.REPARATION) },
+        { cle: 'repare_retour', statut: 'retourne', libelle: 'Livraisons de TPE réparés retournées', actif: (ctx) => ctx.aRole(ROLES.REPARATION) },
     ].map((etape) => regleSimple({
         cle: etape.cle,
         chemin: CHEMINS.livraisonsReparation,
@@ -393,8 +390,8 @@ const REGLES = [
 
     /* ----- Mises au rebut ----- */
     ...[
-        { cle: 'rebut_validation', role: NOMS_ROLES.VALIDATION_REBUT, statut: 'en_cours', libelle: 'Mises au rebut à valider' },
-        { cle: 'rebut_cloture', role: NOMS_ROLES.DEMANDE_REBUT, statut: 'valide', libelle: 'Mises au rebut validées à clôturer' },
+        { cle: 'rebut_validation', role: ROLES.VALIDATION_REBUT, statut: 'en_cours', libelle: 'Mises au rebut à valider' },
+        { cle: 'rebut_cloture', role: ROLES.DEMANDE_REBUT, statut: 'valide', libelle: 'Mises au rebut validées à clôturer' },
     ].map((etape) => regleSimple({
         cle: etape.cle,
         chemin: CHEMINS.rebuts,
@@ -435,7 +432,7 @@ const chargerContexte = async (db, userId) => {
     const [roles, services] = await Promise.all([
         db.user_roles.findMany({
             where: { user_id: userId },
-            select: { role_id: true, roles: { select: { nom_role: true } } },
+            select: { role_id: true },
         }),
         db.user_services.findMany({
             where: { user_id: userId },
@@ -443,12 +440,10 @@ const chargerContexte = async (db, userId) => {
         }),
     ])
     const roleIds = new Set(roles.map((r) => r.role_id))
-    const roleNoms = new Set(roles.map((r) => r.roles?.nom_role).filter(Boolean))
     return {
         userId,
         serviceIds: services.map((s) => s.service_id),
-        // Accepte des ids (nombres) et des noms de rôle (chaînes)
-        aRole: (...valeurs) => valeurs.some((v) => (typeof v === 'number' ? roleIds.has(v) : roleNoms.has(v))),
+        aRole: (...ids) => ids.some((id) => roleIds.has(id)),
     }
 }
 

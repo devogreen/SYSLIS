@@ -20,6 +20,10 @@
 // le backend (authentifier, exigerRole, accesModule) : toute route d'API sensible doit y être protégée.
 
 export const ROLE_SUPER_ADMIN = 39;
+// Rôles d'administration (5 gestion des profils, 39 super administrateur) : seul un super administrateur
+// peut les attribuer ou modifier un compte qui en possède un. Copie de ROLES_ADMIN
+// (backend/controllers/Users/usersController.js) — garder les deux identiques.
+export const ROLES_ADMIN = [5, ROLE_SUPER_ADMIN];
 export const TOUS = "TOUS";
 
 // Rôles par module (copie de backend/middlewares/droitsModules.js — garder les deux identiques)
@@ -140,7 +144,6 @@ export const ACCES_PAGES = {
   "/types-livraison": [14],
   "/ajouter-type-livraison": [14],
   "/modifier-type-livraison/:id": [14],
-  "/modification-admin-demande/:id": [6],
 
   // Pages de démonstration du modèle TailAdmin : super administrateur seulement (à supprimer à terme)
   "/profile": [],

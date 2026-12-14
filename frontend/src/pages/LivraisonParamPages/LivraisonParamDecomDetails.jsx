@@ -15,9 +15,11 @@ import { ProgressSpinner } from "primereact/progressspinner";
 import Label from "../../components/form/Label";
 import TextArea from "../../components/form/input/TextArea";
 import Swal from "sweetalert2";
+import { useAuth } from "../../context/AuthContext";
+import { R, aUnRole } from "../../roles";
 
 // Rôle qui réceptionne et clôture les livraisons param (id 36)
-const ROLE_RECEPTION = 'reception_reparation'
+const ROLE_RECEPTION = R.RECEPTION_REPARATION
 
 const STATUTS = {
     en_cours: { label: 'en cours', className: 'bg-warning-100 text-warning-300' },
@@ -46,6 +48,7 @@ export default function LivraisonParamDecomDetails() {
     const userData = new Users()
     const { id } = useParams()
     const userId = localStorage.getItem('id');
+    const { user: connecte } = useAuth(); // rôles de la session (voir roles.js)
     const navigate = useNavigate()
 
     const [loadingData, setLoadingData] = useState(false)
@@ -82,9 +85,7 @@ export default function LivraisonParamDecomDetails() {
                     setSnRecus(new Set(JSON.parse(reception.liste_sn || '[]').map((item) => String(item.sn))))
                 }
 
-                const rolesData = await userData.getUserRoles(userId)
-                const nomRoles = rolesData.roles.map((item) => item.nom_role)
-                setIsReceptionnaire(nomRoles.includes(ROLE_RECEPTION))
+                setIsReceptionnaire(aUnRole(connecte?.roleList, ROLE_RECEPTION))
             } catch (error) {
                 setErrorData('Erreur de données !')
                 console.log('Erreur de données: ', error)

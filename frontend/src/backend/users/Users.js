@@ -77,7 +77,7 @@ export class Users{
             console.log(response)
             return response.data;
         } catch(error){
-            throw error.response.data
+            throw error.response?.data || { message: "Serveur injoignable, réessayez." }
         }
     }
 
@@ -97,7 +97,7 @@ export class Users{
             console.log(response)
             return response.data;
         } catch(error){
-            throw error.response.data
+            throw error.response?.data || { message: "Serveur injoignable, réessayez." }
         }
     }
 

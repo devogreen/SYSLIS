@@ -19,6 +19,8 @@ import { MultiSelect } from "primereact/multiselect"
 import Swal from "sweetalert2"
 import TextArea from "../../components/form/input/TextArea"
 import { Toast } from 'primereact/toast';
+import { useAuth } from "../../context/AuthContext";
+import { estSuperAdmin } from "../../roles";
 
 
 export default function StockDetails() {
@@ -28,6 +30,7 @@ export default function StockDetails() {
     const deliveryData = new ProductDeliveries()
     const { id } = useParams()
     const userId = localStorage.getItem('id');
+    const { user: connecte } = useAuth(); // rôles de la session (voir roles.js)
     const navigate = useNavigate()
 
     const [loading, setLoading] = useState(false)
@@ -120,7 +123,6 @@ export default function StockDetails() {
     const [isSubOwner, setIsSubOwner] = useState(false)
 
     // Associer (fusionner) / supprimer : propriétaire ou super administrateur (rôle 39)
-    const ROLE_SUPER_ADMIN = 39
     const [isSuperAdmin, setIsSuperAdmin] = useState(false)
     const [stockInfos, setStockInfos] = useState(null)
     const [nomSupprimePar, setNomSupprimePar] = useState('')
@@ -306,13 +308,7 @@ export default function StockDetails() {
                 }
 
                 // Super administrateur : peut associer / supprimer n'importe quel stock
-                try {
-                    const roles_data = await userData.getUserRoles(parseInt(userId))
-                    const roles_id = (roles_data.roles || []).map((role) => role.id_role)
-                    setIsSuperAdmin(roles_id.includes(ROLE_SUPER_ADMIN))
-                } catch (e) {
-                    setIsSuperAdmin(false)
-                }
+                setIsSuperAdmin(estSuperAdmin(connecte?.roleList))
 
                 // Stock supprimé / fusionné : auteur et stock d'arrivée
                 if (stock_data.is_deleted) {

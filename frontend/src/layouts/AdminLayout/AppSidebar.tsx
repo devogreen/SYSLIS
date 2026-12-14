@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 // @ts-ignore
 import { useAuth } from "../../context/AuthContext"
+import { aUnRole } from "../../roles"
 // @ts-ignore
 import LoadingPage from "../../components/common/LoadingPage"
 // @ts-ignore
@@ -20,7 +21,6 @@ import {
   BaseLinePhoneIcon,
   TrashBinIcon,
   MaintenanceCircle,
-  BoltIcon,
 } from "../../icons";
 import { useSidebar } from "../../context/SidebarContext";
 import SidebarWidget from "./SidebarWidget";
@@ -156,15 +156,8 @@ const navItems: NavItem[] = [
       { name: "REG Décommissionnement", path: "/regularisation-decom", roles: [23], pro: false },
     ],
   },
-  {
-    icon: <BoltIcon />,
-    name: "Admin",
-    roles: [6],
-    subItems: [
-      
-    ]
-  }
-
+  // Menu « Admin » (rôle 6) retiré le 10/12/2026 : il n'avait aucun sous-menu. Le panneau d'administration
+  // sera ajouté avec les permissions (voir doc « inventaire-roles-permissions »).
 ];
 
 
@@ -219,10 +212,11 @@ const AppSidebar: React.FC = () => {
     [location.pathname]
   );
 
+  // Entrée sans rôle = visible par tous ; le super administrateur voit tout (aUnRole, roles.js)
   const hasRoleAccess = (roles = []) => {
     if (roles.length === 0) return true;
     // @ts-ignore
-    return user?.roleList?.some((role) => roles.includes(role));
+    return aUnRole(user?.roleList, ...roles);
   };
 
   // Une entrée est visible si l'utilisateur a le rôle, OU s'il a des éléments en attente à cet endroit
@@ -234,6 +228,9 @@ const AppSidebar: React.FC = () => {
         ? item.subItems.filter((sub) => hasRoleAccess(sub.roles) || nombrePour(sub.path) > 0)
         : [];
       const aDesNotifications = filteredSubItems.some((sub) => nombrePour(sub.path) > 0);
+
+      // Menu à sous-menus dont aucun n'est visible : masqué
+      if (item.subItems && filteredSubItems.length === 0) return null;
 
       // @ts-ignore
       if (hasRoleAccess(item.roles) || aDesNotifications) {

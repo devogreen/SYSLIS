@@ -2,6 +2,7 @@ const TEST_ENV = require("../../utils/consts")
 const { echapperHtml } = require("../../utils/securiteHtml");
 
 const prisma = require('../../prisma/client');
+const { ROLE_SUPER_ADMIN } = require("../../middlewares/authMiddleware");
 const sendMail = require("../../utils/emailSender");
 
 const configEmail = process.env.NODEMAILER_USER
@@ -47,9 +48,10 @@ const STATUTS_DECOM_REPARABLES = ['clos', 'reception_decom_param', 'decom_en_rep
 
 /* --------------------------------- Helpers -------------------------------- */
 
+// Le super administrateur passe toujours (comme sur les routes : voir middlewares/droitsActions.js)
 const hasAnyRole = async (userId, roleIds) => {
     const role = await prisma.user_roles.findFirst({
-        where: { user_id: userId, role_id: { in: roleIds } },
+        where: { user_id: userId, role_id: { in: [...roleIds, ROLE_SUPER_ADMIN] } },
     })
     return Boolean(role)
 }

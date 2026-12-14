@@ -20,8 +20,10 @@ router.post("/change-password", authentifier, changePassword);
 router.post("/logout", authentifier, logout);
 router.get("/me", authentifier, me);
 router.get("/getAllUsers",getAllUsers);
+// Rôles d'un compte : le sien, ou n'importe lequel pour la gestion des comptes (contrôle dans le contrôleur)
 router.get("/getUserRoles/:id", getUserRoles);
-router.get("/getAllUserRoles", getAllUserRoles);
+// Rôles de tous les comptes : gestion des comptes seulement (liste des utilisateurs)
+router.get("/getAllUserRoles", authentifier, gestionProfils, getAllUserRoles);
 router.get("/getAllRoles", getAllRoles);
 router.get("/getAllServices", getAllServices);
 router.get("/getAllUserServices", getAllUserServices);

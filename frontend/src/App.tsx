@@ -24,9 +24,7 @@ import { ScrollToTop } from "./components/common/ScrollToTop";
 //  import DeliveryDashboard from "./pages/Dashboards/DeliveryDashboard";
 
 // @ts-ignore
-import DashboardRedirector from "./DashboardRedirector";
 // @ts-ignore
-import AdminRenderer from "./AdminRenderer";
 // @ts-ignore
 import LivraisonForm from "./pages/Forms/LivraisonForms/LivraisonForm";
 // @ts-ignore
@@ -138,7 +136,6 @@ import ModifyTypeLivraisonForm from "./pages/Forms/AdminForms/ModifyTypeLivraiso
 // @ts-ignore
 
 // @ts-ignore
-import ModifyDemandeAdminForm from "./pages/Forms/AdminForms/ModifyDemandeAdminForm"
 
 // @ts-ignore
 import RemplacementForm from "./pages/Forms/RemplacementForms/RemplacementForm"
@@ -426,7 +423,6 @@ export default function App() {
               <Route path="/ajouter-type-livraison" element={<AjouterTypeLivraisonForm />} />
               <Route path="/modifier-type-livraison/:id" element={<ModifyTypeLivraisonForm />} />
               {/* Formulaire mouvement de stock */}
-              <Route path="/modification-admin-demande/:id" element={<ModifyDemandeAdminForm />} />
 
 
 

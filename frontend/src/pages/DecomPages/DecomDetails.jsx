@@ -23,6 +23,8 @@ import { addLocale } from "primereact/api";
 import { Stock } from "../../backend/stock/Stock";
 import { set } from "date-fns";
 import { GestionTpe } from "../../backend/gestionTpe/GestionTpe";
+import { useAuth } from "../../context/AuthContext";
+import { R, aUnRole } from "../../roles";
 
 addLocale('fr', {
     firstDayOfWeek: 1,
@@ -39,6 +41,7 @@ export default function DecomDetails() {
     const stockData = new Stock()
     const { id: idDecom } = useParams()
     const userId = localStorage.getItem('id');
+    const { user: connecte } = useAuth(); // rôles de la session (voir roles.js)
     const navigate = useNavigate()
     const filesData = new FilesHandler()
     const gestionTpeData = new GestionTpe()
@@ -105,7 +108,7 @@ export default function DecomDetails() {
 
     // Transmission à la maintenance
     // Rôle autorisé à transmettre un décom validé à la maintenance
-    const ROLE_TRANSMISSION = 'validation_decom'
+    const ROLE_TRANSMISSION = R.VALIDATION_DECOM
     const [isTransmetteur, setIsTransmetteur] = useState(false)
     const [loadingTransmission, setLoadingTransmission] = useState(false)
     const [isModalTransmissionOpen, setIsModalTransmissionOpen] = useState(false)
@@ -116,7 +119,7 @@ export default function DecomDetails() {
     const [dateValidation, setDateValidation] = useState(null)
 
     // Validation de la transmission par la maintenance
-    const ROLE_VALIDATION_MAINTENANCE = 'verification_decom'
+    const ROLE_VALIDATION_MAINTENANCE = R.VERIFICATION_DECOM
     const [isValidateurMaintenance, setIsValidateurMaintenance] = useState(false)
 
     // Diagnostic (fin de la vérification technique)
@@ -129,7 +132,7 @@ export default function DecomDetails() {
     const [livraisonsParam, setLivraisonsParam] = useState([])
 
     // Réparation des TPE a_reparer par lots : rôles maintenance (25) ou réparation (35)
-    const ROLES_REPARATION_IDS = [25, 35]
+    const ROLES_REPARATION_IDS = [R.VERIFICATION_DECOM, R.REPARATION]
     const [isReparateur, setIsReparateur] = useState(false)
     const [nbAReparerRestants, setNbAReparerRestants] = useState(0)
     const [lotsReparation, setLotsReparation] = useState([])
@@ -184,11 +187,7 @@ export default function DecomDetails() {
                     setDateRegul(decomForm.last_modified_at)
                 }
 
-                const rolesData = await userData.getUserRoles(userId)
-                const nomRoles = rolesData.roles.map((item) => {
-                    return item.nom_role
-                })
-                const idRoles = rolesData.roles.map((item) => item.id_role)
+                const idRoles = connecte?.roleList || []
 
                 const indexReception = decom.reception_decom.length - 1
                 const reception = decom.reception_decom[indexReception]
@@ -206,27 +205,27 @@ export default function DecomDetails() {
                 if (statut == 'en_cours') {
                     setStatutDecom('soumis_decom')
                     setStatutClass('text-center text-xs font-semibold rounded-xl p-0.5 px-1 bg-warning-100 text-warning-300')
-                    if (nomRoles.includes('decom')) {
+                    if (aUnRole(idRoles, R.DECOM)) {
                         setIsLivreur(true)
                     }
-                    if (nomRoles.includes('reception_decom')) {
+                    if (aUnRole(idRoles, R.RECEPTION_DECOM)) {
                         setIsReceveur(true)
                     }
                 } else if (statut == 'recu' && reception && reception.type == 'reception') {
                     setStatutDecom('recupere_decom')
                     setStatutClass('text-center text-xs font-semibold rounded-xl p-0.5 px-1 bg-blue-100 text-blue-300')
 
-                    if (nomRoles.includes('validation_decom')) {
+                    if (aUnRole(idRoles, R.VALIDATION_DECOM)) {
                         setIsValidateur(true)
                     }
-                    // if (nomRoles.includes('cloture_decom')) {
+                    // if (aUnRole(idRoles, R.CLOTURE_DECOM)) {
                     //     setIsCloture(true)
                     // }
                     // setChecking(true)
                 } else if (statut == 'retourne' && reception && reception.type == 'retour') {
                     setStatutDecom('retourné')
                     setStatutClass('text-center text-xs font-semibold rounded-xl p-0.5 px-1 bg-red-100 text-red-300')
-                    if (nomRoles.includes('decom')) {
+                    if (aUnRole(idRoles, R.DECOM)) {
                         setIsLivreur(true)
                     }
                 } else if (statut == 'valide_decom' && validationDecom) {
@@ -239,7 +238,7 @@ export default function DecomDetails() {
                     const quantiteValidee = listeValidee.length
                     setQuantiteValideDecom(quantiteValidee)
                     setDateValidation(validationDecom.forms?.last_modified_at)
-                    if (nomRoles.includes(ROLE_TRANSMISSION)) {
+                    if (aUnRole(idRoles, ROLE_TRANSMISSION)) {
                         setIsTransmetteur(true)
                     }
                 } else if (statut == 'transmis_decom') {
@@ -253,7 +252,7 @@ export default function DecomDetails() {
                         setListeValideDecom(listeTransmise)
                         setQuantiteValideDecom(listeTransmise.length)
                     }
-                    if (nomRoles.includes(ROLE_VALIDATION_MAINTENANCE)) {
+                    if (aUnRole(idRoles, ROLE_VALIDATION_MAINTENANCE)) {
                         setIsValidateurMaintenance(true)
                     }
                 } else if (statut == 'verification') {
@@ -268,7 +267,7 @@ export default function DecomDetails() {
                         setQuantiteValideDecom(listeRecue.length)
                     }
                     // Vérification technique et confirmation du diagnostic : réservées au rôle verification_decom
-                    if (nomRoles.includes(ROLE_VALIDATION_MAINTENANCE)) {
+                    if (aUnRole(idRoles, ROLE_VALIDATION_MAINTENANCE)) {
                         setIsVerificateur(true)
                     }
                     setChecking(true)
@@ -277,11 +276,11 @@ export default function DecomDetails() {
                     setStatutDecom('complet')
                     setStatutClass('text-center text-xs font-semibold rounded-xl p-0.5 px-1 bg-green-200 text-green-700')
                     setIsComplet(true)
-                    if (nomRoles.includes('cloture_decom')) {
+                    if (aUnRole(idRoles, R.CLOTURE_DECOM)) {
                         setIsCloture(true)
                     }
                     // Annulation du diagnostic : réservée au rôle verification_decom
-                    if (nomRoles.includes(ROLE_VALIDATION_MAINTENANCE)) {
+                    if (aUnRole(idRoles, ROLE_VALIDATION_MAINTENANCE)) {
                         setIsDiagnostiqueur(true)
                     }
                     setChecking(true)
@@ -289,11 +288,11 @@ export default function DecomDetails() {
                     setStatutDecom('clos')
                     setStatutClass('text-center text-xs font-semibold rounded-xl p-0.5 px-2 bg-gray-100 text-gray-400')
                     setChecking(true)
-                    if (nomRoles.includes(ROLE_VALIDATION_MAINTENANCE)) {
+                    if (aUnRole(idRoles, ROLE_VALIDATION_MAINTENANCE)) {
                         setIsLivreurParam(true)
                     }
                     // Réparation possible depuis 'clos' uniquement s'il n'y a pas de TPE à paramétrer (vérifié plus bas)
-                    if (idRoles.some((r) => ROLES_REPARATION_IDS.includes(r))) {
+                    if (aUnRole(idRoles, ...ROLES_REPARATION_IDS)) {
                         setIsReparateur(true)
                     }
                 } else if (statut == 'transmis_decom_param') {
@@ -304,7 +303,7 @@ export default function DecomDetails() {
                     setStatutDecom('reception_decom_param')
                     setStatutClass('text-center text-xs font-semibold rounded-xl p-0.5 px-2 bg-blue-200 text-blue-700')
                     setChecking(true)
-                    if (idRoles.some((r) => ROLES_REPARATION_IDS.includes(r))) {
+                    if (aUnRole(idRoles, ...ROLES_REPARATION_IDS)) {
                         setIsReparateur(true)
                     }
                 } else if (statut == 'decom_en_reparation') {
@@ -312,7 +311,7 @@ export default function DecomDetails() {
                     setStatutClass('text-center text-xs font-semibold rounded-xl p-0.5 px-2 bg-warning-100 text-warning-400')
                     setChecking(true)
                     // Les TPE refusés à la validation peuvent être remis en réparation
-                    if (idRoles.some((r) => ROLES_REPARATION_IDS.includes(r))) {
+                    if (aUnRole(idRoles, ...ROLES_REPARATION_IDS)) {
                         setIsReparateur(true)
                     }
                 } else if (statut == 'decom_repare') {
@@ -346,7 +345,7 @@ export default function DecomDetails() {
                 //     })
                 //     setListeChecking(listeChecking)
 
-                //     if (nomRoles.includes('reparation')) {
+                //     if (aUnRole(idRoles, R.REPARATION)) {
                 //         if (statut == 'clos') {
                 //             const serialStatus = await Promise.all(
                 //                 listeSn.map(async (item) => {

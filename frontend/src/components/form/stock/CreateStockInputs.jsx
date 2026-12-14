@@ -16,6 +16,8 @@ import { MultiSelect } from "primereact/multiselect"
 import { FileUpload } from "primereact/fileupload"
 import ExcelJS from "exceljs"
 import { Demandes } from "../../../backend/demandes/Demandes"
+import { useAuth } from "../../../context/AuthContext";
+import { R, aUnRole } from "../../../roles";
 
 export default function CreateStockInputs() {
 
@@ -25,6 +27,7 @@ export default function CreateStockInputs() {
 
     const navigate = useNavigate();
     const userId = localStorage.getItem('id');
+    const { user: connecte } = useAuth(); // rôles de la session (voir roles.js)
 
     // const idDemande = sessionStorage.getItem('id_demande')
     const location = useLocation();
@@ -146,10 +149,7 @@ export default function CreateStockInputs() {
                 })
                 setStocks(stocks_data)
 
-                let userRoles_data = await userData.getUserRoles(parseInt(userId))
-                const roles_id = userRoles_data.roles.map((role) => {
-                    return role.id_role
-                })
+                const roles_id = connecte?.roleList || []
                 if (idDemande) {
                     const demande_data = await demandeData.getOneDemande(idDemande)
                     const details = JSON.parse(demande_data.details_demande)
@@ -178,7 +178,7 @@ export default function CreateStockInputs() {
                     })
                     const nomService = service ? service.nom_service : ''
                     setNomService(nomService)
-                    if (!['valide', 'partiel'].includes(demande_data.statut_demande) && roles_id.includes(4)) {
+                    if (!['valide', 'partiel'].includes(demande_data.statut_demande) && aUnRole(roles_id, R.VALIDATION)) {
                         const successPath = from === "demande-details"
                             ? `/valider-demande/${idDemande}`
                             : "/voir-stocks";

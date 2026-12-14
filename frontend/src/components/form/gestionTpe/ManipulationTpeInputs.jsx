@@ -5,7 +5,7 @@ import { Stock } from "../../../backend/stock/Stock.js";
 import { useAuth } from "../../../context/AuthContext";
 
 // Rôle autorisé à corriger un modèle déjà enregistré au parc (vérifié aussi côté serveur)
-const ROLE_CORRECTION_MODELE = 27
+const ROLE_CORRECTION_MODELE = R.GESTION_TPE
 import Swal from "sweetalert2";
 import { Dropdown } from "primereact/dropdown";
 import Select from "../Select";
@@ -18,13 +18,14 @@ import { ProgressSpinner } from "primereact/progressspinner";
 import { Modal } from "../../ui/modal";
 import { useParams, Link, useNavigate } from "react-router";
 import { useDropzone } from "react-dropzone"
+import { R, aUnRole } from "../../../roles";
 
 export default function ManipulationTpeInputs() {
 
     const gestionTpeData = new GestionTpe()
     const stockData = new Stock()
     const { user } = useAuth()
-    const peutCorrigerModele = Boolean(user?.roleList?.some((role) => Number(role) === ROLE_CORRECTION_MODELE))
+    const peutCorrigerModele = aUnRole(user?.roleList, ROLE_CORRECTION_MODELE)
     const userId = localStorage.getItem('id');
     const navigate = useNavigate()
 

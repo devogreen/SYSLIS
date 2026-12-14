@@ -5,6 +5,7 @@ const puppeteer = require("puppeteer");
 const fs = require("fs");
 const path = require("path");
 const prisma = require('../../prisma/client');
+const { ROLE_SUPER_ADMIN } = require("../../middlewares/authMiddleware");
 const cloudinary = require("../../config/clouddinaryConifg");
 const { get } = require("http");
 const { urlToHttpOptions } = require("url");
@@ -1287,7 +1288,7 @@ const validationTransmissionDecom = async (req, res) => {
         const roleVerification = await prisma.user_roles.findFirst({
             where: {
                 user_id: utilisateur.id_user,
-                role_id: ROLE_VERIFICATION_DECOM,
+                role_id: { in: [ROLE_VERIFICATION_DECOM, ROLE_SUPER_ADMIN] },
             }
         })
         if (!roleVerification) {
@@ -2186,10 +2187,11 @@ const ROLE_VERIFICATION_DECOM = 25
 const ROLE_SUPERVISION_DECOM = 26
 const ROLE_CLOTURE_DECOM = 29
 
-// Vérifie qu'un utilisateur possède un rôle donné
+// Vérifie qu'un utilisateur possède un rôle donné (le super administrateur passe toujours,
+// comme sur les routes : voir middlewares/droitsActions.js)
 const hasRole = async (userId, roleId) => {
     const role = await prisma.user_roles.findFirst({
-        where: { user_id: userId, role_id: roleId },
+        where: { user_id: userId, role_id: { in: [roleId, ROLE_SUPER_ADMIN] } },
     })
     return Boolean(role)
 }

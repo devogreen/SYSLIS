@@ -64,8 +64,8 @@ export default function AllMouvementStockList() {
     const [globalFilter, setGlobalFilter] = useState(savedFilters?.globalFilter || "");
 
     const optionsTypes = [
-        { label: 'entree', value: 'entree'},
-        { label: 'sortie', value: 'sortie'},
+        { label: 'entree', value: 'entree' },
+        { label: 'sortie', value: 'sortie' },
     ]
 
     const [selectedTypes, setSelectedTypes] = useState(savedFilters?.selectedTypes || [])
@@ -106,7 +106,7 @@ export default function AllMouvementStockList() {
             periode: periode?.map(d => d?.toISOString()),
             selectedTypes,
         });
-    }, [globalFilter, selectedItems, selectedModels, selectedServiceOrigines, selectedServiceReceptions, selectedStocks, selectedMouvements, periode, selectedTypes]); 
+    }, [globalFilter, selectedItems, selectedModels, selectedServiceOrigines, selectedServiceReceptions, selectedStocks, selectedMouvements, periode, selectedTypes]);
 
     useEffect(() => {
         const fetchData = async () => {
@@ -408,7 +408,7 @@ export default function AllMouvementStockList() {
         const matchesServiceReception = selectedServiceReceptions.length === 0 || selectedServiceReceptions.includes(item.service_destination);
         const matchesStock = selectedStocks.length === 0 || selectedStocks.includes(item.stock_id);
         const matchesMouvement = selectedMouvements.length === 0 || selectedMouvements.includes(item.mouvement);
-         const matchesGlobalFilter = globalFilter
+        const matchesGlobalFilter = globalFilter
             ? JSON.stringify(item).toLowerCase().includes(globalFilter.toLowerCase())
             : true;
 
@@ -531,7 +531,7 @@ export default function AllMouvementStockList() {
                     <span className="text-sm text-gray-600 dark:text-gray-300">
                         {filteredMouvementStock.length} mouvement(s) trouvé(s)
                     </span>
-                </div>,
+                </div>
                 <div className="card">
                     <DataTable
                         value={filteredMouvementStock}

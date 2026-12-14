@@ -10,11 +10,17 @@ import { Modal } from "../../ui/modal/index.tsx";
 import { ProgressSpinner } from "primereact/progressspinner";
 
 import { Users } from "../../../backend/users/Users.js";
+import { useAuth } from "../../../context/AuthContext";
+import { ROLE_SUPER_ADMIN, ROLES_ADMIN } from "../../../accesPages";
 
 export default function CreateUserInputs() {
 
     const userData = new Users()
     const navigate = useNavigate();
+
+    // Rôles d'administration : proposés seulement au super administrateur (le serveur refuse les autres)
+    const { user: connecte } = useAuth();
+    const estSuperAdmin = (connecte?.roleList || []).map(Number).includes(ROLE_SUPER_ADMIN);
 
     const [loadingInfos, setLoadingInfos] = useState(false)
     const [loadingCreate, setLoadindCreate] = useState(false)
@@ -147,7 +153,7 @@ export default function CreateUserInputs() {
                 text: error?.message || "Une erreur est survenue lors de la création",
                 icon: "warning"
             });
-            navigate('/tous-les-utilisateurs');
+            // On reste sur le formulaire pour corriger
             console.log("Erreur dans la création de l'utilisateur : ",error)
             return
         } finally{
@@ -224,7 +230,7 @@ export default function CreateUserInputs() {
                                                 <div className="">
                                                     <span className="text-md text-gray-700 font-medium px-0.5 border border-gray-500 rounded">Rôles utilisateur</span>
                                                     <div className="grid grid-cols-2">
-                                                        {roles.map((role =>{
+                                                        {roles.filter((role) => estSuperAdmin || !ROLES_ADMIN.includes(role.id_role)).map((role =>{
                                                             const nomRole = role.nom_role.split("_").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
 
                                                             return(

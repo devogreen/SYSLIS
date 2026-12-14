@@ -22,6 +22,8 @@ import { Calendar } from 'primereact/calendar';
 import { addLocale } from "primereact/api";
 import { Stock } from "../../backend/stock/Stock";
 import { set } from "date-fns";
+import { useAuth } from "../../context/AuthContext";
+import { R, aUnRole } from "../../roles";
 // import { Rebut } from "../../backend/livraison/Rebut";
 // import { Decom } from "../../backend/decom/decom";
 
@@ -41,6 +43,7 @@ export default function LivraisonReparationDetails() {
     const decomData = new Decom()
     const { id } = useParams()
     const userId = localStorage.getItem('id');
+    const { user: connecte } = useAuth(); // rôles de la session (voir roles.js)
     const navigate = useNavigate()
     const filesData = new FilesHandler()
 
@@ -156,10 +159,7 @@ export default function LivraisonReparationDetails() {
                     setDateRegul(livraisonForm.last_modified_at)
                 }
 
-                const rolesData = await userData.getUserRoles(userId)
-                const nomRoles = rolesData.roles.map((item) => {
-                    return item.nom_role
-                })
+                const roles_id = connecte?.roleList || []
 
                 const indexReception = livraison.reception_tpe_repare.filter((item) => { return item.type == 'reception' }).length - 1
                 const reception = livraison.reception_tpe_repare[indexReception]
@@ -173,23 +173,20 @@ export default function LivraisonReparationDetails() {
                     setStatutLivraison('en cours')
                     setStatutClass('text-center text-xs font-semibold rounded-xl p-0.5 px-1 bg-warning-100 text-warning-300')
                     setIsEnAttente(true)
-                    if (nomRoles.includes('gestion_livraison')) {
-                        setIsGestion(true)
-                    }
-                    if (nomRoles.includes('reparation')) {
+                    if (aUnRole(roles_id, R.REPARATION)) {
                         setIsLivreur(true)
                     }
-                    if (nomRoles.includes('reception_reparation')) {
+                    if (aUnRole(roles_id, R.RECEPTION_REPARATION)) {
                         setIsReception(true)
                     }
                 } else if (statut == 'retourne') {
                     setStatutLivraison('retourné')
                     setStatutClass('text-center text-xs font-semibold rounded-xl p-0.5 px-1 bg-red-100 text-red-300')
 
-                    if (nomRoles.includes('reparation')) {
+                    if (aUnRole(roles_id, R.REPARATION)) {
                         setIsLivreur(true)
                     }
-                    if (nomRoles.includes('reception_reparation')) {
+                    if (aUnRole(roles_id, R.RECEPTION_REPARATION)) {
                         setIsReception(true)
                     }
                 } else if (statut == 'livre') {
@@ -199,10 +196,10 @@ export default function LivraisonReparationDetails() {
                     const listeValide = JSON.parse(reception.liste_sn)
                     setListeValidee(listeValide)
                     console.log("Liste validée : ", listeValide)
-                    if (nomRoles.includes('reparation')) {
+                    if (aUnRole(roles_id, R.REPARATION)) {
                         setIsLivreur(true)
                     }
-                    if (nomRoles.includes('reception_reparation')) {
+                    if (aUnRole(roles_id, R.RECEPTION_REPARATION)) {
                         setIsReception(true)
                     }
                 } else if (statut == 'clos') {

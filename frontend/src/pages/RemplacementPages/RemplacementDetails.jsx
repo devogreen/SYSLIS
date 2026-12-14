@@ -25,6 +25,8 @@ import Label from "../../components/form/Label";
 import TextArea from "../../components/form/input/TextArea";
 import { addLocale } from "primereact/api";
 import { Calendar } from 'primereact/calendar';
+import { useAuth } from "../../context/AuthContext";
+import { R, aUnRole } from "../../roles";
 
 export default function RemplacementDetails() {
 
@@ -35,6 +37,7 @@ export default function RemplacementDetails() {
     const stockData = new Stock()
 
     const userId = localStorage.getItem('id')
+    const { user: connecte } = useAuth(); // rôles de la session (voir roles.js)
     const navigate = useNavigate();
 
     const [loading, setLoading] = useState(false);
@@ -103,12 +106,9 @@ export default function RemplacementDetails() {
                 try {
                     setLoading(true);
 
-                    let userRoles_data = await usersData.getUserRoles(parseInt(userId))
-                    const roles_id = userRoles_data.roles.map((role) => {
-                        return role.id_role
-                    })
+                    const roles_id = connecte?.roleList || []
 
-                    if (roles_id.includes(6)) {
+                    if (aUnRole(roles_id, R.MODIFICATION)) {
                         setIsModificateur(true)
                     }
 
@@ -162,10 +162,10 @@ export default function RemplacementDetails() {
                         setCommentaireReception(livraison_data.validation_remplacement[index].commentaire)
                     }
                     else if (livraison_data.statut == 'en_cours') {
-                        if (roles_id.includes(livraison_data.role_id) || roles_id.includes(2)) {
+                        if (aUnRole(roles_id, livraison_data.role_id, R.RECEPTION)) {
                             setIsRecepteur(true)
                         }
-                        if (roles_id.includes(1)) {
+                        if (aUnRole(roles_id, R.LIVRAISON)) {
                             setIsLivreur(true)
                         }
                     }
@@ -177,7 +177,7 @@ export default function RemplacementDetails() {
                         setStatutClass('text-sm border rounded-xl p-1 bg-red-100 text-red-500 font-bold')
                         index = livraison_data.validation_remplacement.length - 1
                         setCommentaireReception(livraison_data.validation_remplacement[index].commentaire)
-                        if (roles_id.includes(1)) {
+                        if (aUnRole(roles_id, R.LIVRAISON)) {
                             setIsLivreur(true)
                         }
                     }

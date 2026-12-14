@@ -25,6 +25,8 @@ import { addLocale } from "primereact/api";
 import { set } from "date-fns";
 
 import { PDFDocument } from "pdf-lib";
+import { useAuth } from "../../context/AuthContext";
+import { R, aUnRole } from "../../roles";
 
 addLocale('fr', {
     firstDayOfWeek: 1,
@@ -40,6 +42,7 @@ export default function DemandeQrDetails() {
     const userData = new Users()
     const { id: idDemande } = useParams();
     const userId = localStorage.getItem('id');
+    const { user: connecte } = useAuth(); // rôles de la session (voir roles.js)
     const navigate = useNavigate()
 
     const [loadingData, setLoadingData] = useState(false)
@@ -235,10 +238,7 @@ export default function DemandeQrDetails() {
                 const quantiteMarchand = demande.quantite_marchand
                 setTotalMarchand(quantiteMarchand)
 
-                let userRoles_data = await userData.getUserRoles(parseInt(userId))
-                const rolesId = userRoles_data.roles.map((role) => {
-                    return role.id_role
-                })
+                const rolesId = connecte?.roleList || []
 
                 const indexGeneration = demande.generation_qr.length - 1
                 const generation = demande.generation_qr[indexGeneration]
@@ -268,10 +268,10 @@ export default function DemandeQrDetails() {
                         setStatutDemande('soumise')
                         setStatutClass(classStatut)
                         setIsSoumise(true)
-                        if (rolesId.includes(18)) {
+                        if (aUnRole(rolesId, R.LIVRAISON_QR)) {
                             setIsLivreur(true)
                         }
-                        if (rolesId.includes(15)) {
+                        if (aUnRole(rolesId, R.DEMANDE_QR)) {
                             setIsDemandeur(true)
                         }
                     }
@@ -281,7 +281,7 @@ export default function DemandeQrDetails() {
                         setIsLivree(true)
                         setIdLivraison(livraison.id)
                         setDateLivraisonReg(livraison.forms.last_modified_at)
-                        if (rolesId.includes(19)) {
+                        if (aUnRole(rolesId, R.RECEPTION_QR)) {
                             setIsReceveur(true)
                         }
                     } else if (statut == 'recue' && reception) {
@@ -302,10 +302,10 @@ export default function DemandeQrDetails() {
                         setStatutDemande('soumise')
                         setStatutClass(classStatut)
                         setIsSoumise(true)
-                        if (rolesId.includes(16)) {
+                        if (aUnRole(rolesId, R.GENERATEUR_QR)) {
                             setIsGenerateur(true)
                         }
-                        if (rolesId.includes(15)) {
+                        if (aUnRole(rolesId, R.DEMANDE_QR)) {
                             setIsDemandeur(true)
                         }
 
@@ -313,14 +313,14 @@ export default function DemandeQrDetails() {
                         setStatutDemande('générée')
                         setStatutClass('text-center text-xs font-semibold rounded-xl p-0.5 bg-blue-100 text-blue-500')
                         setIsGeneree(true)
-                        if (rolesId.includes(17)) {
+                        if (aUnRole(rolesId, R.IMPRESSION_QR)) {
                             setIsImprimeur(true)
                         }
                     } else if (statut == 'imprimee' && impression) {
                         setStatutDemande('imprimée')
                         setStatutClass('text-center text-xs font-semibold rounded-xl p-0.5 bg-blue-200 text-blue-500')
                         setIsImprimee(true)
-                        if (rolesId.includes(18)) {
+                        if (aUnRole(rolesId, R.LIVRAISON_QR)) {
                             setIsLivreur(true)
                         }
                     } else if (statut == 'livree' && livraison) {
@@ -328,7 +328,7 @@ export default function DemandeQrDetails() {
                         setStatutClass('text-center text-xs text-xs px-1.5 rounded-xl p-0.5 bg-blue-300 text-blue-600')
                         setIsLivree(true)
                         setIdLivraison(livraison.id)
-                        if (rolesId.includes(19)) {
+                        if (aUnRole(rolesId, R.RECEPTION_QR)) {
                             setIsReceveur(true)
                         }
                     } else if (statut == 'recue' && reception) {
@@ -339,7 +339,7 @@ export default function DemandeQrDetails() {
                         setStatutDemande('suspendue')
                         setStatutClass("text-center text-xs font-semibold rounded-xl p-0.5 bg-red-100 text-red-500")
                         setIsSuspendue(true)
-                        if (rolesId.includes(15)) {
+                        if (aUnRole(rolesId, R.DEMANDE_QR)) {
                             setIsDemandeur(true)
                         }
                         const formSuspension = suspension.forms
@@ -352,7 +352,7 @@ export default function DemandeQrDetails() {
                         setIsSuspendeur(isSus)
                     }
                     if (generation && (statut == 'generee' || statut == 'imprimee' || statut == 'livree' || statut == 'recue')) {
-                        if (rolesId.includes(20)) {
+                        if (aUnRole(rolesId, R.TELECHARGER_QR)) {
                             setIsUploaded(true)
                         }
                     }
