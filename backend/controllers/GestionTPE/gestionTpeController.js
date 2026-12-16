@@ -134,26 +134,53 @@ if (test_env) {
 }
 
 
+/*
+ * Créateur / modificateur d'un TPE du parc.
+ * parc_tpe.created_by est obligatoire dans le schéma Prisma : un include { users_create_tpe }
+ * fait échouer TOUTE la requête ("Inconsistent query result: Field users_create_tpe is required
+ * to return data, got null") dès qu'un seul TPE pointe vers un utilisateur absent de la table users
+ * (cas constaté en production). On charge donc les utilisateurs à part et on les rattache :
+ * un utilisateur introuvable donne simplement null.
+ */
+const ajouterUtilisateursTpe = async (tpes, select) => {
+    const liste = (Array.isArray(tpes) ? tpes : [tpes]).filter(Boolean);
+    if (liste.length === 0) return tpes;
+
+    const ids = new Set();
+    for (const tpe of liste) {
+        if (tpe.created_by != null) ids.add(tpe.created_by);
+        if (tpe.updated_by != null) ids.add(tpe.updated_by);
+    }
+    const utilisateurs = ids.size
+        ? await prisma.users.findMany({
+            where: { id_user: { in: [...ids] } },
+            ...(select ? { select } : {}),
+        })
+        : [];
+    const parId = new Map(utilisateurs.map((u) => [u.id_user, u]));
+
+    for (const tpe of liste) {
+        tpe.users_create_tpe = parId.get(tpe.created_by) ?? null;
+        tpe.users_update_tpe = tpe.updated_by != null ? parId.get(tpe.updated_by) ?? null : null;
+    }
+    return tpes;
+}
+
 const getParcTpe = async (req, res) => {
     try {
+        // Liste du parc (page AllParcTpeList) : uniquement ce que la liste affiche et filtre.
+        // L'historique n'est PAS chargé ici (tout history_tpe + users/forms/stocks pour chaque TPE
+        // rendait la réponse énorme en production). Il est servi par getTpeHistory/:id.
         const listeTpe = await prisma.parc_tpe.findMany({
             include: {
-                users_create_tpe: true,
-                users_update_tpe: true,
-                statut_tpe: true,
-                model_piece: true,
-                history_tpe: {
-                    include: {
-                        users: true,
-                        forms: true,
-                        stocks: true,
-                    },
-                },
+                statut_tpe: { select: { id: true, statut: true } },
+                model_piece: { select: { id_model: true, nom_model: true } },
             },
             orderBy: {
                 last_modified_at: 'desc'
             },
         })
+        await ajouterUtilisateursTpe(listeTpe, { id_user: true, fullname: true, username: true });
         res.status(200).json(listeTpe);
     } catch (error) {
         console.error("Erreur lors de la récupération des TPEs du parc :", error)
@@ -163,11 +190,11 @@ const getParcTpe = async (req, res) => {
 
 const getAllStatut = async (req, res) => {
     try {
+        // Les écrans n'utilisent que id + statut (listes déroulantes, correspondance par nom).
+        // Ne pas inclure parc_tpe / history_tpe : cela renvoyait tout le parc et tout l'historique.
         const status = await prisma.statut_tpe.findMany({
-            include: {
-                parc_tpe: true,
-                history_tpe: true,
-            },
+            select: { id: true, statut: true },
+            orderBy: { id: 'asc' },
         })
         res.status(200).json(status);
     } catch (error) {
@@ -215,8 +242,6 @@ const getTpeInfos = async (req, res) => {
                 serial_number: sn,
             },
             include: {
-                users_create_tpe: true,
-                users_update_tpe: true,
                 statut_tpe: true,
                 model_piece: true,
                 history_tpe: {
@@ -228,6 +253,7 @@ const getTpeInfos = async (req, res) => {
                 },
             },
         })
+        await ajouterUtilisateursTpe(tpe);
         res.status(200).json(tpe);
     } catch (error) {
         console.error("Erreur lors de la récupération du TPE :", error)
@@ -654,8 +680,6 @@ const getTpe = async (req, res) => {
                 id: parseInt(id),
             },
             include: {
-                users_create_tpe: true,
-                users_update_tpe: true,
                 statut_tpe: true,
                 model_piece: true,
                 history_tpe: {
@@ -667,6 +691,7 @@ const getTpe = async (req, res) => {
                 },
             },
         })
+        await ajouterUtilisateursTpe(tpe);
         res.status(200).json(tpe);
     } catch (error) {
         console.error("Erreur lors de la récupération du TPE :", error)
