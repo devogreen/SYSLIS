@@ -4,6 +4,18 @@ const puppeteer = require("puppeteer");
 const fs = require("fs");
 const path = require("path");
 const prisma = require('../../prisma/client');
+const { cloturerSessionsSiHorsReparation } = require("../../utils/sessionReparation");
+const { STATUT_PARC_REBUT } = require("../../utils/sessionRebut");
+
+// Un TPE au rebut ne change pas de statut par ce formulaire : il ne sort du rebut que par une mise en réparation
+const MESSAGE_TPE_AU_REBUT = "ne peuvent pas changer de statut ici : un TPE au rebut n'en sort que par une mise en réparation."
+const tpesAuRebut = async (serials) => {
+    const tpes = await prisma.parc_tpe.findMany({
+        where: { serial_number: { in: serials.map((sn) => String(sn)) }, statut_id: STATUT_PARC_REBUT },
+        select: { serial_number: true },
+    })
+    return tpes.map((t) => t.serial_number)
+}
 const {
     toModelId,
     verifierModelesExistants,
@@ -300,6 +312,10 @@ const changeTpeStatut = async (req, res) => {
             return res.status(400).json({ message: erreurModele });
         }
 
+        if (changerStatut && (await tpesAuRebut([terminalSn])).length > 0) {
+            return res.status(400).json({ message: `Les TPE au rebut ${MESSAGE_TPE_AU_REBUT}` });
+        }
+
         const tpesParc = await getTpesParc(prisma, [terminalSn])
         if (!changerStatut && !tpesParc.has(terminalSn)) {
             return res.status(400).json({ message: "Ce TPE n'est pas enregistré au parc : choisissez un statut pour le créer." });
@@ -356,6 +372,8 @@ const changeTpeStatut = async (req, res) => {
                         statut_id: parseInt(statutId),
                     }
                 })
+                // Le TPE sort du circuit de réparation : sa session de réparation est clôturée
+                await cloturerSessionsSiHorsReparation(tx, [tpe.id], statutId, { userId: utilisateur.id_user, dateAction })
             }
 
             return {
@@ -581,6 +599,13 @@ const changeListeStatut = async (req, res) => {
             return res.status(400).json({ message: erreurModele });
         }
 
+        if (changerStatut) {
+            const auRebut = await tpesAuRebut(items.map((item) => item.serial))
+            if (auRebut.length > 0) {
+                return res.status(400).json({ message: `TPE au rebut (${auRebut.slice(0, 10).join(", ")}${auRebut.length > 10 ? ` +${auRebut.length - 10}` : ""}) : ils ${MESSAGE_TPE_AU_REBUT}` });
+            }
+        }
+
         const tpesParc = await getTpesParc(prisma, items.map((item) => item.serial))
         if (!changerStatut) {
             const absents = items.filter((item) => !tpesParc.has(item.serial))
@@ -650,6 +675,9 @@ const changeListeStatut = async (req, res) => {
                     statut_id: parseInt(statutId),
                 }))
             });
+
+            // TPE sortis du circuit de réparation : sessions de réparation clôturées
+            await cloturerSessionsSiHorsReparation(tx, allTpes.map((tpe) => tpe.id), statutId, { userId: utilisateur.id_user, dateAction })
 
             return {
                 allTpes,

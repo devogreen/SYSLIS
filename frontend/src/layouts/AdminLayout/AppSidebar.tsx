@@ -128,7 +128,7 @@ const navItems: NavItem[] = [
       { name: "Tous les TPE au rebut", path: "/tpe-rebuts", roles: [30, 31, 32, 33], pro: false },
       { name: "Toutes les pièces au rebut", path: "/pieces-rebuts", roles: [30, 31, 32, 33], pro: false },
       { name: "Mise en réparation", path: "/mise-en-reparation", roles: [35], pro: false},
-      { name: "TPE à réparer", path: "/tpe-a-reparer", roles: [35, 36, 37], pro: false },
+      { name: "TPE en réparation", path: "/tpe-a-reparer", roles: [35, 36, 37], pro: false },
       { name: "Réparation TPE", path: "/reparation-tpe", roles: [25, 35], pro: false},
       { name: "Lots de réparation", path: "/reparations-tpe", roles: [25, 35, 37], pro: false},
       { name: "Livraisons TPE réparés", path: "/toutes-livraisons-reparation", roles: [35, 36, 37], pro: false},
@@ -504,7 +504,7 @@ const AppSidebar: React.FC = () => {
         </nav>
         <div className="text-center text-xs font-bold text-gray-500">
           <span>
-            v1.48.1
+            v1.49.0
           </span>
         </div>
         {isExpanded || isHovered || isMobileOpen ? <SidebarWidget /> : null}

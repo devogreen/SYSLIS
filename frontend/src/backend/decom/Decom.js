@@ -86,6 +86,16 @@ export class Decom {
         }
     }
 
+    // Historique de la vérification technique : [{ serial_number, date, utilisateur, ancien_statut, statut, pièces avant / après… }]
+    async getHistoriqueVerificationDecom(id) {
+        try {
+            const response = await axios.get(`${urlBase}/api/decom/getHistoriqueVerificationDecom/${id}`)
+            return response.data;
+        } catch (error) {
+            throw error.response.data;
+        }
+    }
+
     async verifyDecom(id, payload) {
         try {
             const response = await axios.put(`${urlBase}/api/decom/verifyDecom/${id}`, payload)
@@ -377,6 +387,28 @@ export class Decom {
     async cancelDiagnosticDecom(id, payload) {
         try {
             const response = await axios.put(`${urlBase}/api/decom/cancelDiagnosticDecom/${id}`, payload)
+            return response.data;
+        } catch (error) {
+            throw error.response.data;
+        }
+    }
+
+    /*********  Réouverture d'un décom clôturé  *********/
+
+    // TPE corrigeables / verrouillés et étapes non clôturées concernées
+    async getCorrectionDecom(id) {
+        try {
+            const response = await axios.get(`${urlBase}/api/decom/getCorrectionDecom/${id}`)
+            return response.data;
+        } catch (error) {
+            throw error.response.data;
+        }
+    }
+
+    // payload : { userId, commentaire (motif obligatoire), listeSn: [S/N à corriger] }
+    async reouvrirDecom(id, payload) {
+        try {
+            const response = await axios.put(`${urlBase}/api/decom/reouvrirDecom/${id}`, payload)
             return response.data;
         } catch (error) {
             throw error.response.data;

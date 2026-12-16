@@ -2,6 +2,7 @@ const TEST_ENV = require("../../utils/consts")
 const { echapperHtml } = require("../../utils/securiteHtml");
 
 const prisma = require('../../prisma/client');
+const { getSnEnCorrection } = require("../../utils/decomCorrection");
 const sendMail = require("../../utils/emailSender");
 
 const configEmail = process.env.NODEMAILER_USER
@@ -274,6 +275,12 @@ const reparerListeTpe = async (req, res) => {
             return res.status(400).json({ message: `TPE non disponibles pour la réparation : ${nonConformes.join(', ')}` });
         }
 
+        // TPE d'un décom rouvert, en attente de nouvelle clôture
+        const enCorrection = await getSnEnCorrection(serials)
+        if (enCorrection.size > 0) {
+            return res.status(400).json({ message: `TPE en cours de correction dans leur décommissionnement : ${[...enCorrection].join(', ')}` });
+        }
+
         // Lot créé depuis un décom
         let decom = null
         if (decomId) {
@@ -327,7 +334,7 @@ const reparerListeTpe = async (req, res) => {
             // Rattachement des fiches "TPE à réparer" au lot
             const tpeIds = serials.map((sn) => tpeParSn.get(sn)?.id).filter(Boolean)
             await tx.tpe_a_reparer.updateMany({
-                where: { tpe_id: { in: tpeIds }, is_deleted: false, etat: 'defectueux' },
+                where: { tpe_id: { in: tpeIds }, is_deleted: false, is_clos: false, etat: 'defectueux' },
                 data: {
                     reparation_id: reparation.id,
                     updated_by: utilisateur.id_user,
@@ -514,6 +521,7 @@ const validerReparationTpe = async (req, res) => {
                 where: {
                     tpe_id: { in: serialsValides.map((sn) => idParSn.get(sn)).filter(Boolean) },
                     is_deleted: false,
+                    is_clos: false,
                     etat: 'defectueux',
                 },
             })
@@ -537,6 +545,7 @@ const validerReparationTpe = async (req, res) => {
                     piecesIds.forEach((pid) => mouvements.push({
                         piece_id: pid,
                         reparation_id: lot.id,
+                        tpe_a_reparer_id: fiche.id, // session de réparation du TPE
                         ancien_etat: 'defectueux',
                         nouvel_etat: 'repare',
                         created_at: dateAction,
@@ -710,4 +719,7 @@ module.exports = {
     livrerReparationTpe,
     avancerDecomApresReceptionReparation,
     ROLE_RECEPTION_REPARATION,
+    // utilisés par la réouverture des décoms (correctionDecomController)
+    etatReparationDecom,
+    getSnAReparerDecom,
 }

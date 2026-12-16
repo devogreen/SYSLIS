@@ -493,6 +493,10 @@ export default function MiseEnReparationInputs() {
             setErrorAjout("Ce terminal est déjà au statut 'à réparer' !")
             return
         }
+        if (statutTpe == 'decom_en_reparation' || statutTpe == 'repare') {
+            setErrorAjout("Ce terminal est déjà dans un lot de réparation ou réparé en attente de livraison !")
+            return
+        }
         if (!selectedModel) {
             setErrorAjout("Vous devez préciser le modèle du terminal !")
             return
@@ -808,6 +812,13 @@ export default function MiseEnReparationInputs() {
                                                                     <div>
                                                                         <Label className="">Numéro de série <span className="text-red-700">*</span></Label>
                                                                         <span className="text-xs text-blue-500 text-center">{statutTpe}</span>
+                                                                        {statutTpe == 'rebut' ? (
+                                                                            <span className="block text-xs text-orange-500">
+                                                                                TPE au rebut : sa session de rebut sera clôturée et les pièces déjà récupérées seront ajoutées aux pièces à réparer.
+                                                                            </span>
+                                                                        ) : (
+                                                                            <></>
+                                                                        )}
                                                                         <Input type="text" id="input" value={terminalSN} onChange={(e) => {
                                                                             const value = e.target.value
                                                                             // Allow only digits

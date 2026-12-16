@@ -16,7 +16,7 @@ const {
     cloturerLivraisonReparation, miseEnReparationTpe, extractMiseEnReparation, downloadTemplateLiaisonTpePieces,
     extractLiaisonTpePiecesData, liaisonTpePieces, exportAllDecomToExcel, getPieceDefectueuseTpe,
     getPieceDefectueuseListeTpe, receptionDecom, transmisDecomMaintenance, validationTransmissionDecom,
-    confirmDiagnosticDecom, cancelDiagnosticDecom,
+    confirmDiagnosticDecom, cancelDiagnosticDecom, getHistoriqueVerificationDecom,
 } = require("../controllers/Decom/decomController")
 const {
     getTpeParamMaintenance, livrerParamDecom, getAllLivraisonParamDecom, getOneLivraisonParamDecom,
@@ -25,6 +25,9 @@ const {
 const {
     reparerListeTpe, getAllReparationTpe, getOneReparationTpe, validerReparationTpe, livrerReparationTpe,
 } = require("../controllers/Decom/reparationTpeController")
+const {
+    getCorrectionDecom, reouvrirDecom,
+} = require("../controllers/Decom/correctionDecomController")
 const {
     exportTpeRepare, exportReparationsTpe, exportLivraisonsReparation, exportLivraisonsParamDecom,
 } = require("../controllers/Exports/exportsListesController")
@@ -43,8 +46,13 @@ router.put('/validationListeDecom/:id',role(R.VALIDATION_DECOM), uploadAll.field
 ]), validationListeDecom);
 router.put('/returnDecom/:id', role(R.RECEPTION_DECOM, R.VALIDATION_DECOM), returnDecom);
 router.get('/getSnDecom/:id', accesModule('decom'), getSnDecom);
+// Historique de la vérification technique (qui a modifié quel TPE, quand, avant -> après)
+router.get('/getHistoriqueVerificationDecom/:id', accesModule('decom'), getHistoriqueVerificationDecom);
 router.put('/verifyDecom/:id', role(R.VERIFICATION_DECOM), verifyDecom);
 router.put('/clotureDecom/:id', role(R.CLOTURE_DECOM), clotureDecom);
+// Réouverture d'un décom clôturé (rôle 29 ; le super admin 39 passe toujours)
+router.get('/getCorrectionDecom/:id', accesModule('decom'), getCorrectionDecom);
+router.put('/reouvrirDecom/:id', role(R.CLOTURE_DECOM), reouvrirDecom);
 router.put('/regVerifyDecom/:id', role(R.VERIFICATION_DECOM), regVerifyDecom);
 router.post('/extractDecom', role(R.DECOM), uploadExcel.single('file'), extractDecom);
 router.post('/downloadTemplateDecom', role(R.DECOM), downloadTemplateDecom);

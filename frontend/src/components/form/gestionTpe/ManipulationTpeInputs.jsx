@@ -237,6 +237,10 @@ export default function ManipulationTpeInputs() {
             setErrorAjout('S/N invalide !')
             return
         }
+        if (selectedStatut && statutTpe === 'rebut') {
+            setErrorAjout("TPE au rebut : il ne peut sortir du rebut que par une mise en réparation.")
+            return
+        }
         if (!selectedStatut && !statutFacultatifSingle) {
             setErrorAjout('Vous devez choisir un statut !')
             return
@@ -267,6 +271,11 @@ export default function ManipulationTpeInputs() {
     const handleConfirmMultiple = () => {
         if (listeSn.length == 0) {
             setErrorAjout('Liste de S/N invalide !')
+            return
+        }
+        const snAuRebut = listeSn.filter((item) => item.statut === 'rebut')
+        if (selectedStatut && snAuRebut.length > 0) {
+            setErrorAjout(`${snAuRebut.length} TPE au rebut (${snAuRebut.slice(0, 5).map((item) => item.sn).join(', ')}${snAuRebut.length > 5 ? '…' : ''}) : un TPE au rebut ne peut en sortir que par une mise en réparation. Retirez-les du fichier.`)
             return
         }
         if (!selectedStatut && !statutFacultatifMultiple) {

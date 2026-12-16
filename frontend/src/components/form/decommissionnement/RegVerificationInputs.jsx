@@ -23,6 +23,11 @@ import { Calendar } from 'primereact/calendar';
 import Select from "../Select.tsx";
 import { Dropdown } from "primereact/dropdown";
 
+// Date + heure de la dernière modification d'un TPE (colonne "Dernière modification")
+const formatDateHeure = (date) => date
+    ? new Date(date).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : ''
+
 export default function RegVerificationInputs() {
 
     addLocale('fr', {
@@ -51,6 +56,8 @@ export default function RegVerificationInputs() {
     const [errorAjout, setErrorAjout] = useState('')
 
     const [listeDecom, setListeDecom] = useState([])
+    // Décom rouvert après clôture : seuls les TPE à corriger (sn_decom.a_corriger) sont modifiables
+    const [modeCorrection, setModeCorrection] = useState(false)
 
     const [selectedTpe, setSelectedTpe] = useState(null)
 
@@ -109,6 +116,7 @@ export default function RegVerificationInputs() {
             try {
                 setLoadingData(true)
                 const decom = await decomData.getOneDecom(idDecom)
+                setModeCorrection((decom?.nb_clotures || 0) > 0)
                 if (decom.statut != 'verification') {
                     Swal.fire({
                         title: "Attention",
@@ -139,6 +147,9 @@ export default function RegVerificationInputs() {
                     pieces_recuperees: item.pieces_recuperees,
                     statut: item.statut,
                     is_ok: item.is_ok,
+                    a_corriger: item.a_corriger,
+                    verifie_par_nom: item.user_verification?.fullname || null,
+                    verifie_le: item.verifie_le,
                     date: item.last_modified_at ? new Date(item.last_modified_at) : dateReception,
                 }))
                 setListeDecom(listeChecking)
@@ -178,6 +189,8 @@ export default function RegVerificationInputs() {
     }
 
     const handleSelectTerminal = (value) => {
+        // Décom rouvert : les TPE non rouverts ne sont pas modifiables
+        if (modeCorrection && !listeDecom.at(value)?.a_corriger) return
         if (indexPiece === value) {
             setSelectedTpe(null)
             setIndexPiece(null)
@@ -417,6 +430,13 @@ export default function RegVerificationInputs() {
     return (
         <>
             <div className="space-y-3" ref={targetRef}>
+                {modeCorrection && !loadingData ? (
+                    <div className="text-center text-xs text-orange-600 bg-orange-50 rounded p-2">
+                        Décom rouvert pour correction : seuls les TPE rouverts ({listeDecom.filter((item) => item.a_corriger).length}) sont modifiables. Les autres sont verrouillés.
+                    </div>
+                ) : (
+                    <></>
+                )}
                 <div className="flex justify-center">
                     {loadingData ? (
                         <>
@@ -954,6 +974,11 @@ export default function RegVerificationInputs() {
                                             <TableCell
                                                 isHeader
                                                 className="px-5 py-3 font-medium text-gray-500 text-start text-theme-xs dark:text-gray-400">
+                                                Dernière modification
+                                            </TableCell>
+                                            <TableCell
+                                                isHeader
+                                                className="px-5 py-3 font-medium text-gray-500 text-start text-theme-xs dark:text-gray-400">
                                                 Sélectionner
                                             </TableCell>
                                         </TableRow>
@@ -1045,14 +1070,31 @@ export default function RegVerificationInputs() {
                                                             </div>
                                                         </TableCell>
                                                         <TableCell
+                                                            className="px-4 py-3 text-gray-500 text-start text-theme-xs dark:text-gray-400">
+                                                            {item.verifie_par_nom ? (
+                                                                <div className="text-xs">
+                                                                    <div className="font-medium text-gray-700">{item.verifie_par_nom}</div>
+                                                                    <div>{formatDateHeure(item.verifie_le)}</div>
+                                                                </div>
+                                                            ) : (
+                                                                <span className="text-gray-300">—</span>
+                                                            )}
+                                                        </TableCell>
+                                                        <TableCell
                                                             isHeader
                                                             className="px-4 py-3 text-gray-500 text-start text-theme-xs dark:text-gray-400">
-                                                            <button
-                                                                className="text-black hover:text-blue-700"
-                                                                onClick={() => handleSelectTerminal(index)}
-                                                            >
-                                                                <i className="pi pi-pen-to-square"></i>
-                                                            </button>
+                                                            {modeCorrection && !item.a_corriger ? (
+                                                                <span className="text-gray-300" title="TPE non rouvert pour correction">
+                                                                    <i className="pi pi-lock"></i>
+                                                                </span>
+                                                            ) : (
+                                                                <button
+                                                                    className="text-black hover:text-blue-700"
+                                                                    onClick={() => handleSelectTerminal(index)}
+                                                                >
+                                                                    <i className="pi pi-pen-to-square"></i>
+                                                                </button>
+                                                            )}
                                                         </TableCell>
                                                     </TableRow>
                                                 </>

@@ -18,6 +18,14 @@ import { Decom } from "../../backend/decom/Decom";
 import Swal from "sweetalert2";
 import BoutonExportExcel from "../common/BoutonExportExcel";
 
+// Etape de la session de réparation d'après le statut parc : 11 à réparer, 14 en réparation (lot), 10 réparé
+const etapeSession = (tpe) => {
+    const statutId = tpe?.parc_tpe?.statut_id
+    if (statutId === 14) return 'en_reparation'
+    if (statutId === 10) return 'repare'
+    return 'a_reparer'
+}
+
 export default function AllTpeRepareList() {
 
     addLocale('fr', {
@@ -73,11 +81,15 @@ export default function AllTpeRepareList() {
             ? savedFilters.datesUpdate.map((d) => new Date(d))
             : null
     );
+    // Etape de la session de réparation, d'après le statut parc du TPE
     const optionsEtat = [
-        { label: 'Réparé', value: 'repare' },
-        { label: 'A Réparer', value: 'defectueux' },
+        { label: 'A réparer', value: 'a_reparer' },
+        { label: 'En réparation', value: 'en_reparation' },
+        { label: 'Réparé (à livrer)', value: 'repare' },
     ];
-    const [selectedEtats, setSelectedEtats] = useState(savedFilters?.selectedEtats || []);
+    const [selectedEtats, setSelectedEtats] = useState(
+        (savedFilters?.selectedEtats || []).filter((v) => optionsEtat.some((o) => o.value === v))
+    );
 
 
     useEffect(() => {
@@ -150,21 +162,45 @@ export default function AllTpeRepareList() {
     }
 
     const etatTemplate = (tpe) => {
-        let etatClass = ''
+        const etape = etapeSession(tpe)
+        let etatClass = 'grid grid-cols-1 text-center text-xs font-semibold rounded-xl p-0.5'
         let etat = ''
 
-        if (tpe.etat == 'defectueux') {
+        if (etape == 'a_reparer') {
             etat = 'à réparer'
-            etatClass = 'grid grid-cols-1 text-center text-xs font-semibold rounded-xl p-0.5 text-red-700'
-        } else if (tpe.etat == 'repare') {
-            etat = 'réparé'
-            etatClass = 'grid grid-cols-1 text-center text-xs font-semibold rounded-xl p-0.5 text-blue-700'
+            etatClass += ' text-red-700'
+        } else if (etape == 'en_reparation') {
+            etat = 'en réparation'
+            etatClass += ' text-orange-500'
+        } else if (etape == 'repare') {
+            etat = 'réparé (à livrer)'
+            etatClass += ' text-blue-700'
         }
         return (
             <div>
                 <span className={etatClass}>{etat}</span>
+                {tpe.reparation_id && etape != 'a_reparer' ? (
+                    <Link to={`/reparation-tpe-details/${tpe.reparation_id}`} className="block text-center text-[10px] text-blue-500 underline">
+                        Lot n°{tpe.reparation_id}
+                    </Link>
+                ) : (
+                    <></>
+                )}
             </div>
         )
+    }
+
+    // Origine de la session : clôture d'un décom ou mise en réparation
+    const origineTemplate = (tpe) => {
+        if (tpe.decom_id) {
+            return (
+                <Link to={`/decom-details/${tpe.decom_id}`} className="text-blue-500 underline">Décom #{tpe.decom_id}</Link>
+            )
+        }
+        if (tpe.mise_en_reparation_id) {
+            return <span>Mise en réparation</span>
+        }
+        return <span className="text-gray-400">—</span>
     }
 
     const piecesFoncTemplate = (tpe) => {
@@ -275,7 +311,7 @@ export default function AllTpeRepareList() {
 
         const matchesDatesUpdates = datesUpdate ? (datesUpdate[0] <= dateUpdate && nextDayUpdate >= dateUpdate) : true;
         // const matchesPiecesFonc = selectedPieces.length > 0 ? selectedPieces.some(p => piecesId.includes(p)) : true;
-        const matchesEtat = selectedEtats.length > 0 ? selectedEtats.includes(item.etat) : true;
+        const matchesEtat = selectedEtats.length > 0 ? selectedEtats.includes(etapeSession(item)) : true;
         const matchesModel = selectedModels.length > 0 ? selectedModels.includes(item.model_id) : true;
         const matchesGlobalFilter = globalFilter
             ? JSON.stringify(item).toLowerCase().includes(globalFilter.toLowerCase())
@@ -295,7 +331,7 @@ export default function AllTpeRepareList() {
                                 className="pl-10"
                                 value={globalFilter}
                                 onChange={(e) => setGlobalFilter(e.target.value)}
-                                placeholder="Rechercher parmis les TPE au rebut..."
+                                placeholder="Rechercher parmi les TPE en réparation..."
                             />
                             <span className="absolute top-1/4 left-3"><i className="pi pi-search"></i></span>
                         </div>
@@ -364,7 +400,8 @@ export default function AllTpeRepareList() {
                         <Column field="id" header="ID" sortable></Column>
                         <Column field="tpe_id" header="S/N" body={serialNumberTemplate} sortable></Column>
                         <Column field="nom_marchand" header="Point Marchand" sortable></Column>
-                        <Column field="etat" header="Etat" body={etatTemplate} sortable></Column>
+                        <Column header="Etape" body={etatTemplate}></Column>
+                        <Column header="Origine" body={origineTemplate}></Column>
                         <Column header="Pièces défectueuses" body={piecesDefTemplate}></Column>
                         <Column field="last_modified_at" header="Dernière modification" sortable></Column>
                         <Column field="created_at" header="Date de création" sortable></Column>

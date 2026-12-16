@@ -101,6 +101,10 @@ export default function AllPiecesRebutsList() {
     const [errorStock, setErrorStock] = useState('')
     const [loadingStocksExistants, setLoadingStocksExistants] = useState(false)
     const [loadingCreationStock, setLoadingCreationStock] = useState(false)
+    // Choix des pièces : 'auto' (quantité, les plus anciennes d'abord) ou 'sn' (TPE choisis par S/N)
+    const [choixPieces, setChoixPieces] = useState('auto')
+    const [snSelectionnes, setSnSelectionnes] = useState([]) // ids parc_tpe
+    const [rechercheSn, setRechercheSn] = useState('')
 
     const refreshPiecesRebut = async () => {
         const piecesRebutData = await rebutData.getAllPiecesRebut()
@@ -280,6 +284,32 @@ export default function AllPiecesRebutsList() {
     }, [pieceForStock, disponiblesParPieceModel, models])
 
     const maxQuantiteStock = modelOptionsStock.find((m) => m.value === String(stockModel))?.max || 0
+
+    // TPE au rebut du modèle choisi qui ont encore cette pièce fonctionnelle (les plus anciens d'abord)
+    const tpesSelectionnables = useMemo(() => {
+        if (!pieceForStock || !stockModel) return []
+        return piecesRebut
+            .filter((item) => item.piece_id === pieceForStock.id_piece
+                && item.etat === 'fonctionnel'
+                && String(item.parc_tpe?.model_id) === String(stockModel)
+                && !item.parc_tpe?.is_deleted)
+            .map((item) => ({ snId: item.sn_id, serial: item.parc_tpe?.serial_number || String(item.sn_id), depuis: item.created_at }))
+            .sort((a, b) => new Date(a.depuis) - new Date(b.depuis))
+    }, [pieceForStock, stockModel, piecesRebut])
+
+    const tpesFiltres = tpesSelectionnables.filter((t) => !rechercheSn.trim() || t.serial.includes(rechercheSn.trim()))
+    const toggleSn = (snId) => {
+        setSnSelectionnes((prev) => prev.includes(snId) ? prev.filter((id) => id !== snId) : [...prev, snId])
+    }
+    const tousFiltresSelectionnes = tpesFiltres.length > 0 && tpesFiltres.every((t) => snSelectionnes.includes(t.snId))
+    const toggleTousFiltres = () => {
+        const ids = tpesFiltres.map((t) => t.snId)
+        setSnSelectionnes((prev) => tousFiltresSelectionnes
+            ? prev.filter((id) => !ids.includes(id))
+            : [...new Set([...prev, ...ids])])
+    }
+    // Quantité qui sera retirée du rebut, selon le mode de choix
+    const quantiteStock = choixPieces === 'sn' ? snSelectionnes.length : Number(stockQuantite)
     const stockChoisi = stocksExistants.find((s) => String(s.id) === String(selectedStockId))
 
     const resetStockForm = () => {
@@ -293,12 +323,17 @@ export default function AllPiecesRebutsList() {
         setMotifStock('')
         setCommentaireStock('')
         setErrorStock('')
+        setChoixPieces('auto')
+        setSnSelectionnes([])
+        setRechercheSn('')
     }
 
     // `piece` est passé explicitement à l'ouverture de la modale (le state pieceForStock n'est pas encore à jour)
     const handleSelectStockModel = async (modelId, piece = pieceForStock) => {
         setStockModel(modelId)
         setStockQuantite('')
+        setSnSelectionnes([])
+        setRechercheSn('')
         setSelectedStockId('')
         setStocksExistants([])
         setErrorStock('')
@@ -358,10 +393,14 @@ export default function AllPiecesRebutsList() {
     }
 
     const validateStockForm = () => {
-        const nombre = Number(stockQuantite)
+        const nombre = quantiteStock
         if (!stockModel) return "Vous devez choisir le modèle !"
-        if (!Number.isInteger(nombre) || nombre < 1) return "Quantité invalide !"
-        if (nombre > maxQuantiteStock) return `Quantité maximale : ${maxQuantiteStock}`
+        if (choixPieces === 'sn') {
+            if (snSelectionnes.length === 0) return "Sélectionnez au moins un TPE !"
+        } else {
+            if (!Number.isInteger(nombre) || nombre < 1) return "Quantité invalide !"
+            if (nombre > maxQuantiteStock) return `Quantité maximale : ${maxQuantiteStock}`
+        }
         if (stockMode === 'existant') {
             if (!selectedStockId) return "Vous devez choisir le stock à alimenter !"
         } else {
@@ -380,11 +419,15 @@ export default function AllPiecesRebutsList() {
         }
         setErrorStock('')
 
-        const nombre = Number(stockQuantite)
+        const nombre = quantiteStock
         const modelLabel = models.find((m) => String(m.id_model) === String(stockModel))?.nom_model || ''
-        const recap = stockMode === 'existant'
+        const serialsChoisis = tpesSelectionnables.filter((t) => snSelectionnes.includes(t.snId)).map((t) => t.serial)
+        const origine = choixPieces === 'sn'
+            ? ` Pièces prises sur : ${serialsChoisis.slice(0, 10).join(', ')}${serialsChoisis.length > 10 ? ` +${serialsChoisis.length - 10}` : ''}.`
+            : ''
+        const recap = (stockMode === 'existant'
             ? `${nombre} ${pieceForStock.nom_piece} (${modelLabel}) seront retirées du rebut et ajoutées au stock ${stockChoisi?.code_stock} (${stockChoisi?.quantite_piece ?? 0} → ${(stockChoisi?.quantite_piece ?? 0) + nombre}).`
-            : `${nombre} ${pieceForStock.nom_piece} (${modelLabel}) seront retirées du rebut pour créer le stock ${codeStock.trim()}.`
+            : `${nombre} ${pieceForStock.nom_piece} (${modelLabel}) seront retirées du rebut pour créer le stock ${codeStock.trim()}.`) + origine
 
         // On ferme la modale pendant la confirmation (la popup Swal passerait sinon derrière)
         setIsModalStockOpen(false)
@@ -405,6 +448,8 @@ export default function AllPiecesRebutsList() {
             pieceId: pieceForStock.id_piece,
             modelId: stockModel,
             quantite: nombre,
+            // Choix par S/N : ids parc_tpe des TPE dont on prend la pièce (sinon : les plus anciennes)
+            snIds: choixPieces === 'sn' ? snSelectionnes : undefined,
             mode: stockMode,
             stockId: stockMode === 'existant' ? selectedStockId : null,
             serviceId: stockMode === 'nouveau' ? stockService : null,
@@ -684,23 +729,89 @@ export default function AllPiecesRebutsList() {
                                 </div>
 
                                 <div>
-                                    <Label>Quantité <span className="text-red-700">*</span> <span className="text-xs text-gray-500">(max {maxQuantiteStock})</span></Label>
-                                    <Input
-                                        type="number"
-                                        min="1"
-                                        max={String(maxQuantiteStock)}
-                                        step={1}
-                                        value={stockQuantite}
-                                        onChange={(e) => setStockQuantite(e.target.value)}
-                                    />
-                                    {Number(stockQuantite) > 0 && (
-                                        <span className="text-xs text-gray-600">
-                                            {stockMode === 'existant' && stockChoisi
-                                                ? `Stock : ${stockChoisi.quantite_piece ?? 0} → ${(stockChoisi.quantite_piece ?? 0) + Number(stockQuantite)}`
-                                                : `Stock : 0 → ${Number(stockQuantite)}`}
-                                        </span>
-                                    )}
+                                    <Label>Choix des pièces <span className="text-red-700">*</span></Label>
+                                    <div className="flex gap-6 text-sm">
+                                        <label className="flex items-center gap-2 cursor-pointer">
+                                            <input
+                                                type="radio"
+                                                name="choixPieces"
+                                                value="auto"
+                                                checked={choixPieces === 'auto'}
+                                                onChange={() => { setChoixPieces('auto'); setErrorStock('') }}
+                                            />
+                                            Automatique (les plus anciennes)
+                                        </label>
+                                        <label className="flex items-center gap-2 cursor-pointer">
+                                            <input
+                                                type="radio"
+                                                name="choixPieces"
+                                                value="sn"
+                                                checked={choixPieces === 'sn'}
+                                                onChange={() => { setChoixPieces('sn'); setErrorStock('') }}
+                                            />
+                                            Choisir les S/N
+                                        </label>
+                                    </div>
                                 </div>
+
+                                {choixPieces === 'sn' ? (
+                                    <div>
+                                        <Label>TPE au rebut ({snSelectionnes.length} / {tpesSelectionnables.length} sélectionné{snSelectionnes.length > 1 ? 's' : ''}) <span className="text-red-700">*</span></Label>
+                                        <Input
+                                            type="text"
+                                            placeholder="Rechercher un S/N..."
+                                            value={rechercheSn}
+                                            onChange={(e) => setRechercheSn(e.target.value)}
+                                        />
+                                        <div className="mt-2 border rounded max-h-48 overflow-y-auto text-xs">
+                                            {tpesFiltres.length === 0 ? (
+                                                <p className="p-2 text-gray-400">Aucun TPE trouvé.</p>
+                                            ) : (
+                                                <>
+                                                    <label className="flex items-center gap-2 px-2 py-1 bg-gray-50 border-b cursor-pointer font-medium">
+                                                        <input type="checkbox" checked={tousFiltresSelectionnes} onChange={toggleTousFiltres} />
+                                                        Tout sélectionner{rechercheSn.trim() ? ' (résultats de la recherche)' : ''}
+                                                    </label>
+                                                    {tpesFiltres.map((t) => (
+                                                        <label key={t.snId} className="flex items-center justify-between gap-2 px-2 py-1 border-b last:border-b-0 cursor-pointer hover:bg-gray-50">
+                                                            <span className="flex items-center gap-2">
+                                                                <input type="checkbox" checked={snSelectionnes.includes(t.snId)} onChange={() => toggleSn(t.snId)} />
+                                                                <span className="font-medium text-gray-700">{t.serial}</span>
+                                                            </span>
+                                                            <span className="text-gray-400">{t.depuis ? `au rebut depuis le ${formatDate(t.depuis)}` : ''}</span>
+                                                        </label>
+                                                    ))}
+                                                </>
+                                            )}
+                                        </div>
+                                        {snSelectionnes.length > 0 && (
+                                            <span className="text-xs text-gray-600">
+                                                {stockMode === 'existant' && stockChoisi
+                                                    ? `Stock : ${stockChoisi.quantite_piece ?? 0} → ${(stockChoisi.quantite_piece ?? 0) + snSelectionnes.length}`
+                                                    : `Stock : 0 → ${snSelectionnes.length}`}
+                                            </span>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <div>
+                                        <Label>Quantité <span className="text-red-700">*</span> <span className="text-xs text-gray-500">(max {maxQuantiteStock})</span></Label>
+                                        <Input
+                                            type="number"
+                                            min="1"
+                                            max={String(maxQuantiteStock)}
+                                            step={1}
+                                            value={stockQuantite}
+                                            onChange={(e) => setStockQuantite(e.target.value)}
+                                        />
+                                        {Number(stockQuantite) > 0 && (
+                                            <span className="text-xs text-gray-600">
+                                                {stockMode === 'existant' && stockChoisi
+                                                    ? `Stock : ${stockChoisi.quantite_piece ?? 0} → ${(stockChoisi.quantite_piece ?? 0) + Number(stockQuantite)}`
+                                                    : `Stock : 0 → ${Number(stockQuantite)}`}
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
 
                                 <div>
                                     <Label>Origine</Label>

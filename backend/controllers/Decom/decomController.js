@@ -13,6 +13,16 @@ const sendMail = require("../../utils/emailSender");
 const archiver = require("archiver");
 const ExcelJS = require("exceljs");
 const { avancerDecomApresReceptionReparation } = require("./reparationTpeController");
+const { STATUTS_PARC_REPARATION, cloturerSessionsReparation } = require("../../utils/sessionReparation");
+const { STATUT_PARC_REBUT, cloturerSessionRebut } = require("../../utils/sessionRebut");
+const {
+    ErreurMetier,
+    recalculerStatutDecom,
+    creerSuiviRebutEtReparation,
+    instantaneTpesDecom,
+    reclotureTpesCorriges,
+    verifierPiecesRebut,
+} = require("./correctionDecomController");
 const {
     toModelId,
     verifierModelesExistants,
@@ -1647,6 +1657,10 @@ const getSnDecom = async (req, res) => {
             where: {
                 decom_id: parseInt(id),
             },
+            // Dernier utilisateur ayant modifié la vérification du TPE (verifie_par / verifie_le)
+            include: {
+                user_verification: { select: { fullname: true } },
+            },
             // include: {
             //     retour_technique: {
             //         include: {
@@ -1660,6 +1674,142 @@ const getSnDecom = async (req, res) => {
         console.error("Erreur lors de la récupération des sn décom :", error)
         res.status(500).json({ message: "Erreur lors de la récupération des sn décom" });
     }
+}
+
+// Normalise une liste de pièces (JSON ou tableau) pour comparer deux vérifications
+const piecesNormalisees = (valeur) => {
+    let liste = valeur
+    if (typeof valeur === "string") {
+        try { liste = JSON.parse(valeur || "[]") } catch (e) { liste = [] }
+    }
+    if (!Array.isArray(liste)) liste = []
+    return JSON.stringify(liste.map((p) => Number(p)).filter((n) => !isNaN(n)).sort((a, b) => a - b))
+}
+
+// Vérification technique : met à jour les TPE envoyés et trace les TPE réellement modifiés
+// (statut, pièces, retour technique ou is_ok) dans retour_technique : qui, quand, avant -> après.
+// Le dernier vérificateur est aussi gardé sur sn_decom (verifie_par / verifie_le).
+const enregistrerVerificationTpes = async (tx, { decom, retourDecomForm, retourDecom, liste, statutMap, utilisateur, dateLigne }) => {
+    const ids = liste.map((item) => parseInt(item?.id)).filter((n) => !isNaN(n))
+    const actuelles = ids.length ? await tx.sn_decom.findMany({ where: { id: { in: ids } } }) : []
+    const parId = new Map(actuelles.map((l) => [l.id, l]))
+
+    const historique = []
+    for (const item of liste) {
+        const actuel = parId.get(parseInt(item?.id))
+        if (!actuel) continue
+        const date = dateLigne(item)
+        const statut = statutMap[item.statut] ?? actuel.statut
+        const isOk = item.is_ok === undefined ? actuel.is_ok : Boolean(item.is_ok)
+        const commentaire = item.retour ?? null
+
+        const modifie =
+            statut !== actuel.statut ||
+            piecesNormalisees(item.pieces_recuperees) !== piecesNormalisees(actuel.pieces_recuperees) ||
+            piecesNormalisees(item.pieces_defectueuses) !== piecesNormalisees(actuel.pieces_defectueuses) ||
+            (commentaire ?? '').trim() !== (actuel.commentaire_retour ?? '').trim() ||
+            isOk !== actuel.is_ok
+
+        await tx.sn_decom.update({
+            where: { id: actuel.id },
+            data: {
+                commentaire_retour: item.retour,
+                pieces_recuperees: item.pieces_recuperees,
+                pieces_defectueuses: item.pieces_defectueuses,
+                is_ok: item.is_ok,
+                statut: statutMap[item.statut],
+                updated_at: date,
+                last_modified_at: date,
+                ...(modifie ? { verifie_par: utilisateur.id_user, verifie_le: date } : {}),
+            },
+        })
+
+        if (modifie) {
+            historique.push({
+                form_id: retourDecomForm.id,
+                decom_id: decom.id,
+                retour_id: retourDecom.id,
+                sn_id: actuel.id,
+                commentaire_retour: commentaire,
+                pieces_recuperees: item.pieces_recuperees ?? null,
+                pieces_defectueuses: item.pieces_defectueuses ?? null,
+                is_ok: isOk,
+                statut,
+                ancien_statut: actuel.statut,
+                ancien_pieces_recuperees: actuel.pieces_recuperees,
+                ancien_pieces_defectueuses: actuel.pieces_defectueuses,
+                ancien_commentaire_retour: actuel.commentaire_retour,
+                created_by: utilisateur.id_user,
+                created_at: date,
+            })
+        }
+    }
+    if (historique.length) {
+        await tx.retour_technique.createMany({ data: historique })
+    }
+    return { modifies: historique.length }
+}
+
+// GET /getHistoriqueVerificationDecom/:id : modifications de la vérification technique, plus récentes d'abord
+const getHistoriqueVerificationDecom = async (req, res) => {
+    try {
+        const { id } = req.params
+        const lignes = await prisma.retour_technique.findMany({
+            where: { decom_id: parseInt(id) },
+            include: {
+                sn_decom: { select: { serial_number: true } },
+                user_create: { select: { fullname: true } },
+                forms: { select: { nom_user: true } },
+            },
+            orderBy: [{ created_at: 'desc' }, { id: 'desc' }],
+        })
+        res.status(200).json(lignes.map((l) => ({
+            id: l.id,
+            sn_id: l.sn_id,
+            serial_number: l.sn_decom?.serial_number,
+            date: l.created_at,
+            utilisateur: l.user_create?.fullname || l.forms?.nom_user || null,
+            ancien_statut: l.ancien_statut,
+            statut: l.statut,
+            ancien_pieces_recuperees: l.ancien_pieces_recuperees,
+            pieces_recuperees: l.pieces_recuperees,
+            ancien_pieces_defectueuses: l.ancien_pieces_defectueuses,
+            pieces_defectueuses: l.pieces_defectueuses,
+            ancien_commentaire_retour: l.ancien_commentaire_retour,
+            commentaire_retour: l.commentaire_retour,
+            is_ok: l.is_ok,
+        })))
+    } catch (error) {
+        console.error("Erreur lors de la récupération de l'historique de vérification :", error)
+        res.status(500).json({ message: "Erreur lors de la récupération de l'historique de vérification" });
+    }
+}
+
+// Vérification technique : les lignes envoyées doivent appartenir au décom.
+// Après une réouverture (nb_clotures > 0), seuls les TPE rouverts pour correction sont modifiables.
+const verifierLignesVerification = async (decom, liste) => {
+    if (!Array.isArray(liste) || liste.length == 0) return null
+    const ids = liste.map((item) => parseInt(item?.id)).filter((n) => !isNaN(n))
+    const lignes = ids.length ? await prisma.sn_decom.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, decom_id: true, a_corriger: true, is_deleted: true },
+    }) : []
+    const parId = new Map(lignes.map((l) => [l.id, l]))
+    const libelle = (item) => item?.serial_number ?? item?.id
+    const horsDecom = liste.filter((item) => {
+        const ligne = parId.get(parseInt(item?.id))
+        return !ligne || ligne.decom_id !== decom.id || ligne.is_deleted
+    })
+    if (horsDecom.length) {
+        return `TPE n'appartenant pas à ce décommissionnement : ${horsDecom.map(libelle).join(', ')}`
+    }
+    if (decom.nb_clotures > 0) {
+        const nonRouverts = liste.filter((item) => !parId.get(parseInt(item.id)).a_corriger)
+        if (nonRouverts.length) {
+            return `Seuls les TPE rouverts pour correction peuvent être modifiés : ${nonRouverts.map(libelle).join(', ')}`
+        }
+    }
+    return null
 }
 
 const verifyDecom = async (req, res) => {
@@ -1712,6 +1862,12 @@ const verifyDecom = async (req, res) => {
             ? JSON.parse(listeDecom)
             : listeDecom;
 
+        const erreurLignes = await verifierLignesVerification(decom, listeVerified)
+        if (erreurLignes) {
+            console.error(erreurLignes)
+            return res.status(400).json({ message: erreurLignes });
+        }
+
         const dateAction = new Date()
 
         const statutMap = {
@@ -1755,59 +1911,14 @@ const verifyDecom = async (req, res) => {
                 }
             })
 
-            // const retourTechPromises = listeVerified.map(item =>
-            //     tx.forms.create({
-            //         data: {
-            //             type: 'retour_technique',
-            //             created_by: utilisateur.id_user,
-            //             created_at: dateAction,
-            //             last_modified_at: dateAction,
-            //             nom_user: utilisateur.fullname,
-            //         }
-            //     })
-            // );
-
-            // const retourTechForms = await Promise.all(retourTechPromises);
-
-            // await Promise.all(
-            //     retourTechForms.map((form, index) => {
-            //         const item = listeVerified[index];
-
-            //         return tx.retour_technique.create({
-            //             data: {
-            //                 form_id: form.id,
-            //                 decom_id: decom.id,
-            //                 retour_id: retourDecom.id,
-            //                 sn_id: item.id,
-            //                 commentaire_retour: item.retour,
-            //                 pieces_recuperees: item.pieces_recuperees,
-            //                 pieces_defectueuses: item.pieces_defectueuses,
-            //                 is_ok: item.is_ok,
-            //                 statut: statutMap[item.statut],
-            //             }
-            //         });
-            //     })
-            // );
-
-            await Promise.all(
-                listeVerified.map(item =>
-                    tx.sn_decom.update({
-                        where: { id: item.id },
-                        data: {
-                            commentaire_retour: item.retour,
-                            pieces_recuperees: item.pieces_recuperees,
-                            pieces_defectueuses: item.pieces_defectueuses,
-                            is_ok: item.is_ok,
-                            statut: statutMap[item.statut],
-                            updated_at: dateAction,
-                            last_modified_at: dateAction,
-                        }
-                    })
-                )
-            );
+            // Mise à jour des TPE + historique (retour_technique) des TPE réellement modifiés
+            const historique = await enregistrerVerificationTpes(tx, {
+                decom, retourDecomForm, retourDecom, liste: listeVerified, statutMap, utilisateur,
+                dateLigne: () => dateAction,
+            })
 
             return {
-                retourDecomForm, retourDecom
+                retourDecomForm, retourDecom, tpe_modifies: historique.modifies
             }
         }, {
             timeout: 20000,
@@ -2023,6 +2134,12 @@ const regVerifyDecom = async (req, res) => {
             ? JSON.parse(listeDecom)
             : listeDecom;
 
+        const erreurLignes = await verifierLignesVerification(decom, listeVerified)
+        if (erreurLignes) {
+            console.error(erreurLignes)
+            return res.status(400).json({ message: erreurLignes });
+        }
+
         const dateAction = new Date()
 
         const statutMap = {
@@ -2051,60 +2168,18 @@ const regVerifyDecom = async (req, res) => {
                 }
             })
 
-            // const retourTechPromises = listeVerified.map(item =>
-            //     tx.forms.create({
-            //         data: {
-            //             type: 'retour_technique',
-            //             created_by: utilisateur.id_user,
-            //             created_at: dateAction,
-            //             last_modified_at: dateAction,
-            //             nom_user: utilisateur.fullname,
-            //         }
-            //     })
-            // );
-
-            // const retourTechForms = await Promise.all(retourTechPromises);
-
-            // await Promise.all(
-            //     retourTechForms.map((form, index) => {
-            //         const item = listeVerified[index];
-
-            //         return tx.retour_technique.create({
-            //             data: {
-            //                 form_id: form.id,
-            //                 decom_id: decom.id,
-            //                 retour_id: retourDecom.id,
-            //                 sn_id: item.id,
-            //                 commentaire_retour: item.retour,
-            //                 pieces_recuperees: item.pieces_recuperees,
-            //                 pieces_defectueuses: item.pieces_defectueuses,
-            //                 is_ok: item.is_ok,
-            //                 statut: statutMap[item.statut],
-            //             }
-            //         });
-            //     })
-            // );
-
-            await Promise.all(
-                listeVerified.map(item =>
-                    tx.sn_decom.update({
-                        where: { id: item.id },
-                        data: {
-                            commentaire_retour: item.retour,
-                            pieces_recuperees: item.pieces_recuperees,
-                            pieces_defectueuses: item.pieces_defectueuses,
-                            is_ok: item.is_ok,
-                            statut: statutMap[item.statut],
-                            updated_at: item.date ? new Date(item.date) : dateAction,
-                            last_modified_at: item.date ? new Date(item.date) : dateAction,
-                        }
-                    })
-                )
-            );
+            // Mise à jour des TPE + historique (retour_technique) des TPE réellement modifiés
+            // Régularisation : date de vérification propre à chaque ligne (item.date)
+            const historique = await enregistrerVerificationTpes(tx, {
+                decom, retourDecomForm, retourDecom, liste: listeVerified, statutMap, utilisateur,
+                dateLigne: (item) => item.date ? new Date(item.date) : dateAction,
+            })
 
             return {
-                retourDecomForm, retourDecom
+                retourDecomForm, retourDecom, tpe_modifies: historique.modifies
             }
+        }, {
+            timeout: 20000,
         })
 
         /****************    GESTION DES MAILS     *****************/
@@ -2436,6 +2511,96 @@ const cancelDiagnosticDecom = async (req, res) => {
     }
 }
 
+// Re-clôture d'un décom rouvert : seuls les TPE rouverts pour correction (sn_decom.a_corriger) sont retraités,
+// puis le statut du décom est recalculé d'après l'avancement de ses livraisons param et de ses réparations.
+const reclotureDecom = async (req, res, { decom, decomForm, utilisateur, commentaire }) => {
+    try {
+        const dateAction = new Date();
+
+        const operation = await prisma.$transaction(async (tx) => {
+            const courant = await tx.form_decom.findUnique({ where: { id: decom.id }, select: { statut: true } });
+            if (courant?.statut !== "complet") {
+                throw new ErreurMetier("Statut de décommissionnement non conforme !");
+            }
+
+            const clotureForm = await tx.forms.create({
+                data: {
+                    type: "retour_decom",
+                    created_by: utilisateur.id_user,
+                    created_at: dateAction,
+                    last_modified_at: dateAction,
+                    nom_user: utilisateur.fullname,
+                    commentaire,
+                },
+            });
+
+            const correction = await reclotureTpesCorriges(tx, { decom, decomForm, utilisateur, dateAction });
+
+            const cloture = await tx.retour_decom.create({
+                data: {
+                    form_id: clotureForm.id,
+                    decom_id: decom.id,
+                    type: "cloture",
+                    liste_sn: JSON.stringify(await instantaneTpesDecom(tx, decom.id)),
+                },
+            });
+            const majDecom = await tx.form_decom.update({
+                where: { id: decom.id },
+                data: { nb_clotures: { increment: 1 } },
+            });
+            const statut = await recalculerStatutDecom(tx, decom.id);
+
+            return { clotureForm, cloture, correction, statut, numero: majDecom.nb_clotures };
+        }, {
+            maxWait: 10000,
+            timeout: 30000,
+        });
+
+        const { correction, numero } = operation;
+        const commentaire_mail = echapperHtml(commentaire ? commentaire : '(sans commentaire)');
+        const link = `${GENERAL_URL}/decom-details/${decom.id}`;
+        const html = `
+            <p>Bonjour,</p>
+            <p>Le décommissionnement ${decom.id} a été clôturé de nouveau (clôture n°${numero}) par ${echapperHtml(utilisateur.fullname)}.</p>
+            <ul>
+            <li><strong>TPE corrigés :</strong> ${correction.corriges}</li>
+            <li><strong>Paramétrage :</strong> ${correction.parametrage}</li>
+            <li><strong>A réparer :</strong> ${correction.a_reparer}</li>
+            <li><strong>Rebut :</strong> ${correction.rebut}</li>
+            </ul>
+            <br>
+            <p>Commentaire : ${commentaire_mail}<p>
+            <br>
+            <p>Retrouvez le décommissionnement à ce lien :
+            <span>
+            <a href="${link}" target="_blank" style="background-color: #73dced; color: white; padding: 7px 12px; text-decoration: none; border-radius: 5px;">
+                Cliquez ici !
+            </a>
+            </span>
+            </p>
+            <br><br>
+            <p>Green - Pay vous remercie.</p>
+        `;
+        await notifierRoles([ROLE_SUPERVISION_DECOM, 23, ROLE_VERIFICATION_DECOM], `SYSLIS - NOUVELLE CLOTURE DE DECOMMISSIONNEMENT`, html);
+
+        console.log(`Décommissionnement ${decom.id} clôturé de nouveau (n°${numero}) par ${utilisateur.username}`);
+        return res.status(200).json({
+            message: `Décommissionnement clôturé avec succès (clôture n°${numero}).`,
+            retourDecomForm: operation.clotureForm,
+            retourDecom: operation.cloture,
+            statut: operation.statut,
+            ...correction,
+        });
+    } catch (error) {
+        if (error instanceof ErreurMetier) {
+            console.error(error.message);
+            return res.status(400).json({ message: error.message });
+        }
+        console.error("Erreur lors de la nouvelle clôture du décommissionnement :", error);
+        return res.status(500).json({ message: "Erreur interne lors de la clôture du décommissionnement." });
+    }
+};
+
 const clotureDecom = async (req, res) => {
     try {
         const { id } = req.params;
@@ -2493,6 +2658,11 @@ const clotureDecom = async (req, res) => {
         if (!(await hasRole(utilisateur.id_user, ROLE_CLOTURE_DECOM))) {
             console.error(`Utilisateur ${utilisateur.username} non autorisé à clôturer le décommissionnement !`)
             return res.status(403).json({ message: "Vous n'êtes pas autorisé à clôturer ce décommissionnement !" });
+        }
+
+        // Décom déjà clôturé puis rouvert : seuls les TPE rouverts pour correction sont retraités
+        if (decom.nb_clotures > 0) {
+            return reclotureDecom(req, res, { decom, decomForm, utilisateur, commentaire });
         }
 
         const listeVerified =
@@ -2565,7 +2735,7 @@ const clotureDecom = async (req, res) => {
 
             await tx.form_decom.update({
                 where: { id: decom.id },
-                data: { statut: "clos" },
+                data: { statut: "clos", nb_clotures: { increment: 1 } },
             });
 
             /***********      GESTION DES TPE     ************/
@@ -2659,91 +2829,21 @@ const clotureDecom = async (req, res) => {
                 (item) => statutMap[item.statut] === A_REPARER_STATUT_ID
             );
 
-            for (const item of rebutItems) {
-                const tpeId = idBySerial.get(item.serial_number);
-                if (!tpeId) continue;
+            // Suivi rebut (session + pièces) et "à réparer" (fiche + pièces), rattachés au décom
+            await creerSuiviRebutEtReparation(tx, {
+                rebutItems,
+                aReparerItems,
+                idBySerial,
+                decomId: decom.id,
+                utilisateur,
+                dateAction,
+            });
 
-                const piecesRecup = typeof item.pieces_recuperees === "string" ? JSON.parse(item.pieces_recuperees) : item.pieces_recuperees;
-                const piecesDef = typeof item.pieces_defectueuses === "string" ? JSON.parse(item.pieces_defectueuses) : item.pieces_defectueuses;
-                const fonc = Array.isArray(piecesRecup) ? piecesRecup : [];
-                const def = Array.isArray(piecesDef) ? piecesDef : [];
-                const pieces = [
-                    ...fonc.map((pieceId) => ({ piece_id: pieceId, etat: "fonctionnel" })),
-                    ...def.map((pieceId) => ({ piece_id: pieceId, etat: "defectueux" })),
-                ];
-
-                // create() (pas createMany) car on a besoin des ids générés
-                const session = await tx.sn_rebut.create({
-                    data: {
-                        sn_id: tpeId,
-                        created_at: dateAction,
-                        last_modified_at: dateAction,
-                        created_by: utilisateur.id_user,
-                    },
-                });
-
-                const snapshot = await tx.history_snapshot_piece_rebut.create({
-                    data: {
-                        rebut_id: session.id,
-                        created_by: utilisateur.id_user,
-                        created_at: dateAction,
-                    },
-                });
-
-                if (pieces.length) {
-                    await tx.pieces_rebut.createMany({
-                        data: pieces.map((p) => ({
-                            piece_id: p.piece_id,
-                            etat: p.etat,
-                            sn_id: tpeId,
-                            created_by: utilisateur.id_user,
-                            created_at: dateAction,
-                        })),
-                    });
-
-                    await tx.history_piece_rebut.createMany({
-                        data: pieces.map((p) => ({
-                            piece_id: p.piece_id,
-                            etat: p.etat,
-                            snap_id: snapshot.id,
-                        })),
-                    });
-                }
-            }
-
-            for (const item of aReparerItems) {
-                const tpeId = idBySerial.get(item.serial_number);
-                if (!tpeId) continue;
-
-                const piecesDef = typeof item.pieces_defectueuses === "string" ? JSON.parse(item.pieces_defectueuses) : item.pieces_defectueuses;
-                const def = Array.isArray(piecesDef) ? piecesDef : [];
-                const pieces = [
-                    ...def.map((pieceId) => ({ piece_id: pieceId, etat: "defectueux" })),
-                ];
-
-                const tpeAreparer = await tx.tpe_a_reparer.create({
-                    data: {
-                        tpe_id: tpeId,
-                        nom_marchand: item.point_marchand,
-                        decom_id: decom.id,
-                        etat: "defectueux",
-                        created_at: dateAction,
-                        created_by: utilisateur.id_user,
-                    },
-                });
-
-                if (pieces.length) {
-                    await tx.pieces_a_reparer.createMany({
-                        data: pieces.map((p) => ({
-                            sn_id: tpeAreparer.id,
-                            piece_id: p.piece_id,
-                            etat: p.etat,
-                            created_by: utilisateur.id_user,
-                            created_at: dateAction,
-                        })),
-                    });
-                }
-            }
+            // Liste des TPE telle que clôturée (historique des clôtures)
+            await tx.retour_decom.update({
+                where: { id: retourDecom.id },
+                data: { liste_sn: JSON.stringify(await instantaneTpesDecom(tx, decom.id)) },
+            });
 
             return {
                 retourDecomForm,
@@ -3301,15 +3401,21 @@ const exportOneDecomToExcel = async (req, res) => {
 // Fonction pour avoir la liste de tous les TPE avec le statut 'a_reparer' et 'repare' provenant d'une vérification de décommissionnement
 const getAllTpeRepare = async (req, res) => {
     try {
+        // Comme la liste des TPE au rebut : les TPE actuellement en réparation, avec leur session ouverte
+        // (session non clôturée et TPE encore dans le circuit : à réparer, en réparation ou réparé)
         const tpe = await prisma.tpe_a_reparer.findMany({
             where: {
                 is_deleted: false,
+                is_clos: false,
+                parc_tpe: { statut_id: { in: STATUTS_PARC_REPARATION } },
             },
             select: {
                 id: true,
                 etat: true,
                 nom_marchand: true,
                 decom_id: true,
+                reparation_id: true,
+                mise_en_reparation_id: true,
                 created_by: true,
                 created_at: true,
                 last_modified_at: true,
@@ -3318,6 +3424,8 @@ const getAllTpeRepare = async (req, res) => {
                         serial_number: true,
                         model_id: true,
                         model_piece: true,
+                        statut_id: true,
+                        statut_tpe: { select: { statut: true } },
                     }
                 },
                 pieces_a_reparer: {
@@ -3548,6 +3656,7 @@ const extractSnReparation = async (req, res) => {
                 where: {
                     tpe_id: serial_number.id,
                     is_deleted: false,
+                    is_clos: false,
                     etat: 'defectueux',
                 },
                 orderBy: {
@@ -3985,6 +4094,9 @@ const cloturerLivraisonReparation = async (req, res) => {
                 })),
             });
 
+            // Les TPE réparés sortent du circuit de réparation : leur session est clôturée
+            await cloturerSessionsReparation(tx, allTpes.map((tpe) => tpe.id), { userId: utilisateur.id_user, dateAction });
+
             // CONFIRM: clôturer la demande elle-même (valeur de statut à adapter)
             await tx.livraison_tpe_repare.update({
                 where: { id: livraisonId },
@@ -4089,6 +4201,21 @@ const miseEnReparationTpe = async (req, res) => {
             return res.status(400).json({ message: erreurModeleReparation });
         }
 
+        // Session de réparation : un TPE déjà dans un lot (en réparation, 14) ou réparé en attente de
+        // livraison (10) ne peut pas ouvrir une nouvelle session (le lot en cours serait faussé)
+        const statutsAvant = await prisma.parc_tpe.findMany({
+            where: { serial_number: { in: serials.map((sn) => String(sn)) } },
+            select: { id: true, serial_number: true, statut_id: true },
+        });
+        const dejaEnLot = statutsAvant.filter((t) => [14, 10].includes(t.statut_id));
+        // TPE au rebut : la mise en réparation est leur seule sortie du rebut (session de rebut clôturée plus bas)
+        const tpesAuRebut = new Set(statutsAvant.filter((t) => t.statut_id === STATUT_PARC_REBUT).map((t) => t.id));
+        if (dejaEnLot.length > 0) {
+            const liste = dejaEnLot.map((t) => t.serial_number).join(', ');
+            console.error(`TPE déjà en cours de réparation : ${liste}`)
+            return res.status(400).json({ message: `TPE déjà dans un lot de réparation ou réparés en attente de livraison : ${liste}` });
+        }
+
         // 3. Toutes les écritures dans UNE transaction, en séquentiel
         const operation = await prisma.$transaction(async (tx) => {
 
@@ -4171,6 +4298,19 @@ const miseEnReparationTpe = async (req, res) => {
                 const tpe = tpeBySerial.get(t.serial);
                 if (!tpe) continue;
 
+                // Une seule session de réparation ouverte par TPE : la précédente éventuelle est clôturée
+                await cloturerSessionsReparation(tx, [tpe.id], { userId: utilisateur.id_user, dateAction });
+
+                // TPE qui sort du rebut : sa session de rebut est clôturée, et les pièces déjà récupérées
+                // sur ce TPE (utilisées / mises en stock) manquent : elles sont ajoutées aux pièces à réparer
+                let piecesSession = t.pieces;
+                if (tpesAuRebut.has(tpe.id)) {
+                    const { piecesRecuperees } = await cloturerSessionRebut(tx, tpe.id, { userId: utilisateur.id_user, dateAction });
+                    piecesSession = [...piecesSession, ...piecesRecuperees.map((pieceId) => ({ piece_id: pieceId, etat: "defectueux" }))];
+                }
+                // Une pièce une seule fois par session (clé sn_id + piece_id)
+                piecesSession = [...new Map(piecesSession.map((p) => [Number(p.piece_id), { ...p, piece_id: Number(p.piece_id) }])).values()];
+
                 const tpeAreparer = await tx.tpe_a_reparer.create({
                     data: {
                         tpe_id: tpe.id,
@@ -4184,9 +4324,9 @@ const miseEnReparationTpe = async (req, res) => {
                     },
                 });
 
-                if (t.pieces.length) {
+                if (piecesSession.length) {
                     await tx.pieces_a_reparer.createMany({
-                        data: t.pieces.map((p) => ({
+                        data: piecesSession.map((p) => ({
                             sn_id: tpeAreparer.id,
                             piece_id: p.piece_id,
                             etat: p.etat,
@@ -4758,6 +4898,9 @@ const liaisonTpePieces = async (req, res) => {
                 const def = parseArray(item.pieces_defectueuses);
                 const pieces = def.map((pieceId) => ({ piece_id: pieceId, etat: "defectueux" }));
 
+                // Une seule session de réparation ouverte par TPE : la précédente éventuelle est clôturée
+                await cloturerSessionsReparation(tx, [tpeId], { userId: utilisateur.id_user, dateAction });
+
                 const tpeAreparer = await tx.tpe_a_reparer.create({
                     data: {
                         tpe_id: tpeId,
@@ -5057,6 +5200,7 @@ const getPieceDefectueuseTpe = async (req, res) => {
             where: {
                 tpe_id: serial_number.id,
                 is_deleted: false,
+                is_clos: false,
                 etat: 'defectueux',
             },
             orderBy: {
@@ -5139,6 +5283,7 @@ const getPieceDefectueuseListeTpe = async (req, res) => {
                 where: {
                     tpe_id: serial_number.id,
                     is_deleted: false,
+                    is_clos: false,
                     etat: 'defectueux',
                 },
                 orderBy: {
@@ -5178,6 +5323,7 @@ module.exports = {
     faireDecom,
     getAllDecoms,
     getOneDecom,
+    getHistoriqueVerificationDecom,
     modifyDecom,
     cancelDecom,
     validationListeDecom,

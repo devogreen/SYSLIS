@@ -7,6 +7,8 @@ const path = require("path");
 const prisma = require('../../prisma/client');
 const { toModelId, verifierModelesExistants, creerTpesEtCompleterModeles } = require("../../utils/parcTpeModele");
 const { reserverCodeStock } = require("../../utils/gestionStock");
+const { getSnEnCorrection } = require("../../utils/decomCorrection");
+const { STATUT_PARC_REBUT } = require("../../utils/sessionRebut");
 const cloudinary = require("../../config/clouddinaryConifg");
 const { get } = require("http");
 const { urlToHttpOptions } = require("url");
@@ -66,7 +68,7 @@ const enregistrerMouvementPiecesRebut = async (tx, {
 
     // Dernière session rebut de chaque terminal
     const sessions = await tx.sn_rebut.findMany({
-        where: { sn_id: { in: uniqueSnIds } },
+        where: { sn_id: { in: uniqueSnIds }, is_deleted: false, is_clos: false },
         orderBy: { created_at: 'desc' },
     })
     const sessionParSn = new Map()
@@ -437,6 +439,14 @@ const demandeRebut = async (req, res) => {
 
         const details = typeof listeRebut === "string" ? JSON.parse(listeRebut) : listeRebut;
 
+        // TPE d'un décom rouvert, en attente de nouvelle clôture : pas de mise au rebut
+        const enCorrection = await getSnEnCorrection(
+            (Array.isArray(details) ? details : []).map((item) => String(item?.terminalSN ?? '').trim()).filter(Boolean)
+        )
+        if (enCorrection.size > 0) {
+            return res.status(400).json({ message: `TPE en cours de correction dans leur décommissionnement : ${[...enCorrection].join(', ')}` });
+        }
+
         const reg = isReg == "false" ? false : true
         let dateAction = new Date()
         const dateVer = new Date(dateRebut)
@@ -700,6 +710,10 @@ const changeLotPiece = async (req, res) => {
             console.error('Terminal supprimé !')
             return res.status(400).json({ message: "Terminal supprimé !" });
         }
+        if (terminal.statut_id !== STATUT_PARC_REBUT) {
+            console.error("Le terminal n'est pas au rebut !")
+            return res.status(400).json({ message: "Le terminal n'est pas au rebut !" });
+        }
 
         const utilisateur = await prisma.users.findUnique({
             where: {
@@ -749,6 +763,8 @@ const changeLotPiece = async (req, res) => {
         let rebut_session = await prisma.sn_rebut.findFirst({
             where: {
                 sn_id: terminal.id,
+                is_deleted: false,
+                is_clos: false,
             },
             orderBy: {
                 created_at: 'desc',
@@ -898,6 +914,10 @@ const recupPieceFonc = async (req, res) => {
             console.error('Terminal supprimé !')
             return res.status(400).json({ message: "Terminal supprimé !" });
         }
+        if (terminal.statut_id !== STATUT_PARC_REBUT) {
+            console.error("Le terminal n'est pas au rebut !")
+            return res.status(400).json({ message: "Le terminal n'est pas au rebut !" });
+        }
 
         const utilisateur = await prisma.users.findUnique({
             where: {
@@ -916,6 +936,8 @@ const recupPieceFonc = async (req, res) => {
         let rebut_session = await prisma.sn_rebut.findFirst({
             where: {
                 sn_id: terminal.id,
+                is_deleted: false,
+                is_clos: false,
             },
             orderBy: {
                 created_at: 'desc',
@@ -1098,6 +1120,7 @@ const createStockFromRebut = async (req, res) => {
             motif,
             commentaire,
             userId,
+            snIds,      // facultatif : ids parc_tpe des TPE au rebut dont on prend la pièce (choix par S/N)
         } = req.body
 
         const utilisateur = await prisma.users.findUnique({
@@ -1124,7 +1147,18 @@ const createStockFromRebut = async (req, res) => {
             return res.status(404).json({ message: "Modèle introuvable !" });
         }
 
-        const nombre = Number(quantite)
+        // Choix des pièces : automatique (quantité, plus anciennes d'abord) ou par S/N (TPE choisis)
+        let listeSn = snIds
+        if (typeof listeSn === "string") {
+            try { listeSn = JSON.parse(listeSn) } catch (e) { listeSn = null }
+        }
+        const parSelection = Array.isArray(listeSn) && listeSn.length > 0
+        const selection = parSelection ? [...new Set(listeSn.map((v) => Number(v)))] : []
+        if (parSelection && selection.some((n) => !Number.isInteger(n) || n < 1)) {
+            return res.status(400).json({ message: "Sélection de TPE invalide !" });
+        }
+
+        const nombre = parSelection ? selection.length : Number(quantite)
         if (!Number.isInteger(nombre) || nombre < 1) {
             return res.status(400).json({ message: "Quantité invalide !" });
         }
@@ -1160,21 +1194,34 @@ const createStockFromRebut = async (req, res) => {
         const dateAction = new Date()
 
         const resultat = await prisma.$transaction(async (tx) => {
-            // 1. Pièces fonctionnelles disponibles pour ce modèle (FIFO)
+            // 1. Pièces fonctionnelles disponibles pour ce modèle :
+            //    les plus anciennes (FIFO), ou celles des TPE choisis par S/N
             const disponibles = await tx.pieces_rebut.findMany({
                 where: {
                     piece_id: idPiece,
                     etat: 'fonctionnel',
-                    parc_tpe: { model_id: idModel, is_deleted: false },
+                    ...(parSelection ? { sn_id: { in: selection } } : {}),
+                    // Seuls les TPE encore au rebut (pièces d'un TPE sorti du rebut : plus disponibles)
+                    parc_tpe: { model_id: idModel, is_deleted: false, statut_id: STATUT_PARC_REBUT },
                 },
                 include: {
                     parc_tpe: { select: { id: true, serial_number: true } },
                 },
                 orderBy: [{ created_at: 'asc' }, { sn_id: 'asc' }],
-                take: nombre,
+                ...(parSelection ? {} : { take: nombre }),
             })
 
             if (disponibles.length < nombre) {
+                if (parSelection) {
+                    // TPE choisis dont la pièce n'est plus disponible (déjà prise, TPE sorti du rebut, autre modèle…)
+                    const trouves = new Set(disponibles.map((p) => p.sn_id))
+                    const manquants = await tx.parc_tpe.findMany({
+                        where: { id: { in: selection.filter((id) => !trouves.has(id)) } },
+                        select: { serial_number: true },
+                    })
+                    const liste = manquants.map((t) => t.serial_number).join(', ') || 'TPE inconnus'
+                    throw new HttpError(409, `Pièce plus disponible sur : ${liste}. Rechargez la liste et refaites votre sélection.`)
+                }
                 throw new HttpError(409, `Seulement ${disponibles.length} pièce(s) fonctionnelle(s) disponible(s) pour ce modèle.`)
             }
 
@@ -1202,6 +1249,7 @@ const createStockFromRebut = async (req, res) => {
                 quantiteMouvement: nombre,
                 source: 'rebut',
                 mode,
+                choixPieces: parSelection ? 'par_sn' : 'automatique',
                 pieces: disponibles.map((p) => ({
                     snId: p.sn_id,
                     serialNumber: p.parc_tpe?.serial_number,
@@ -1405,6 +1453,8 @@ const getTpePieceRebutHistory = async (req, res) => {
 const getAllPiecesRebut = async (req, res) => {
     try {
         const pieces = await prisma.pieces_rebut.findMany({
+            // Pièces des TPE encore au rebut
+            where: { parc_tpe: { statut_id: STATUT_PARC_REBUT } },
             include: {
                 items: true,
                 parc_tpe: true,
@@ -2128,6 +2178,14 @@ const cloturerDemandeRebut = async (req, res) => {
             typeof listeValidee === "string" ? JSON.parse(listeValidee) : listeValidee;
         if (!Array.isArray(detailsValidee) || detailsValidee.length === 0) {
             return res.status(400).json({ message: "Liste validée vide ou invalide." });
+        }
+
+        // TPE d'un décom rouvert, en attente de nouvelle clôture : pas de mise au rebut
+        const enCorrection = await getSnEnCorrection(
+            (Array.isArray(detailsValidee) ? detailsValidee : []).map((item) => String(item?.terminalSN ?? '').trim()).filter(Boolean)
+        )
+        if (enCorrection.size > 0) {
+            return res.status(400).json({ message: `TPE en cours de correction dans leur décommissionnement : ${[...enCorrection].join(', ')}` });
         }
 
         // On garde les pièces groupées PAR terminal pour pouvoir relier

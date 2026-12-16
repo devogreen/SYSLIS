@@ -33,6 +33,23 @@ addLocale('fr', {
     monthNamesShort: ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc']
 });
 
+// Réouverture : possible depuis 'clos' et tous les statuts suivants, rôles cloture_decom (29) et super admin (39)
+const STATUTS_APRES_CLOTURE = ['clos', 'transmis_decom_param', 'reception_decom_param', 'decom_en_reparation',
+    'decom_repare', 'transmis_decom_repare', 'receptionne_decom_repare']
+const ROLES_REOUVERTURE = [29, 39]
+
+// Date + heure (colonne "Dernière modification" et historique de vérification)
+const formatDateHeure = (date) => date
+    ? new Date(date).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+    : ''
+
+const LIBELLES_ETAPES = {
+    livraison_param: 'Livraison param',
+    lot_reparation: 'Lot de réparation',
+    livraison_reparation: 'Livraison TPE réparés',
+    demande_rebut: 'Demande de rebut',
+}
+
 export default function DecomDetails() {
     const decomData = new Decom()
     const userData = new Users()
@@ -141,6 +158,24 @@ export default function DecomDetails() {
     const [errorCancelDiagnostic, setErrorCancelDiagnostic] = useState('')
     const [commentaireDiagnostic, setCommentaireDiagnostic] = useState('')
     const [titreDiagnostic, setTitreDiagnostic] = useState('')
+
+    // Réouverture d'un décom clôturé
+    const [isReouvreur, setIsReouvreur] = useState(false)
+    const [nbClotures, setNbClotures] = useState(0)
+    const [historiqueClotures, setHistoriqueClotures] = useState([])
+    const [isModalReouvertureOpen, setIsModalReouvertureOpen] = useState(false)
+    const [loadingCorrection, setLoadingCorrection] = useState(false)
+    const [tpesCorrection, setTpesCorrection] = useState([])
+    const [snACorriger, setSnACorriger] = useState([])
+    const [motifReouverture, setMotifReouverture] = useState('')
+    const [errorReouverture, setErrorReouverture] = useState('')
+    const [loadingReouverture, setLoadingReouverture] = useState(false)
+
+    // Historique de la vérification technique (qui a modifié quel TPE)
+    const [historiqueVerification, setHistoriqueVerification] = useState(null)
+    const [snHistorique, setSnHistorique] = useState(null)
+    const [isModalHistoriqueOpen, setIsModalHistoriqueOpen] = useState(false)
+    const [loadingHistorique, setLoadingHistorique] = useState(false)
     const [commentaireValidationMaintenance, setCommentaireValidationMaintenance] = useState('')
 
     const formatDate = (date) => {
@@ -328,6 +363,13 @@ export default function DecomDetails() {
                     setStatutClass('text-center text-xs font-semibold rounded-xl p-0.5 px-2 bg-gray-200 text-gray-600')
                     setChecking(true)
                 }
+
+                // Réouverture (rôles 29 / 39) et historique des clôtures
+                setNbClotures(decom.nb_clotures || 0)
+                if (STATUTS_APRES_CLOTURE.includes(statut) && idRoles.some((r) => ROLES_REOUVERTURE.includes(r))) {
+                    setIsReouvreur(true)
+                }
+                setHistoriqueClotures((decom.retour_decom || []).filter((item) => item.type === 'cloture' || item.type === 'reouverture'))
 
                 // Livraisons des TPE à paramétrer liées à ce décom
                 const livraisonsParamDecom = (decom.livraison_param_decom || []).filter((l) => !l.forms?.is_deleted)
@@ -613,11 +655,11 @@ export default function DecomDetails() {
             }
             const id = idDecom
 
-            await decomData.clotureDecom(id, payload)
+            const reponse = await decomData.clotureDecom(id, payload)
 
             Swal.fire({
                 title: "Succès",
-                text: "Décom clôturé avec succès !",
+                text: reponse?.message || "Décom clôturé avec succès !",
                 icon: "success"
             })
             navigate('/tous-les-decommissionnements')
@@ -625,7 +667,7 @@ export default function DecomDetails() {
             console.log("Erreur de la réception : ", error)
             Swal.fire({
                 title: "Attention",
-                text: "Une erreur est survenue lors de la clôture !",
+                text: error?.message || "Une erreur est survenue lors de la clôture !",
                 icon: "warning"
             })
             navigate('/tous-les-decommissionnements')
@@ -690,6 +732,93 @@ export default function DecomDetails() {
             setLoadingDiagnostic(false)
         }
     }
+
+    const ouvrirReouverture = async () => {
+        setErrorReouverture('')
+        setMotifReouverture('')
+        setSnACorriger([])
+        setTpesCorrection([])
+        setIsModalReouvertureOpen(true)
+        try {
+            setLoadingCorrection(true)
+            const data = await decomData.getCorrectionDecom(idDecom)
+            setTpesCorrection(data?.tpes || [])
+        } catch (error) {
+            setErrorReouverture(error?.message || "Impossible de charger les TPE du décom.")
+        } finally {
+            setLoadingCorrection(false)
+        }
+    }
+
+    const ouvrirHistorique = async (sn) => {
+        setSnHistorique(sn)
+        setIsModalHistoriqueOpen(true)
+        if (historiqueVerification) return
+        try {
+            setLoadingHistorique(true)
+            const data = await decomData.getHistoriqueVerificationDecom(idDecom)
+            setHistoriqueVerification(data || [])
+        } catch (error) {
+            console.log("Erreur historique de vérification : ", error)
+            setHistoriqueVerification([])
+        } finally {
+            setLoadingHistorique(false)
+        }
+    }
+
+    // Noms des pièces d'une liste JSON d'ids
+    const nomsPieces = (valeur) => {
+        let ids = []
+        try { ids = JSON.parse(valeur || '[]') } catch (e) { ids = [] }
+        if (!Array.isArray(ids) || ids.length === 0) return '—'
+        return ids.map((pid) => pieces.find((p) => p.id_piece == parseInt(pid))?.nom_piece || `#${pid}`).join(', ')
+    }
+    const libelleStatut = (statut) => statut == 'rebus' ? 'rebut' : (statut || '—')
+
+    const toggleSnACorriger = (sn) => {
+        setSnACorriger((prev) => prev.includes(sn) ? prev.filter((s) => s !== sn) : [...prev, sn])
+    }
+
+    const handleReouverture = async () => {
+        if (!motifReouverture?.trim()) {
+            setErrorReouverture("Veuillez indiquer le motif de la réouverture.")
+            return
+        }
+        if (snACorriger.length === 0) {
+            setErrorReouverture("Sélectionnez au moins un TPE à corriger.")
+            return
+        }
+        try {
+            setLoadingReouverture(true)
+            setErrorReouverture('')
+            await decomData.reouvrirDecom(idDecom, {
+                userId,
+                commentaire: motifReouverture,
+                listeSn: snACorriger,
+            })
+            setIsModalReouvertureOpen(false)
+            Swal.fire({
+                title: "Succès",
+                text: "Décom rouvert : il est de nouveau en vérification technique.",
+                icon: "success"
+            })
+            navigate('/tous-les-decommissionnements')
+        } catch (error) {
+            console.log("Erreur de réouverture : ", error)
+            setErrorReouverture(error?.message || "Une erreur est survenue lors de la réouverture !")
+        } finally {
+            setLoadingReouverture(false)
+        }
+    }
+
+    // Etapes non clôturées touchées par les TPE sélectionnés (dédoublonnées)
+    const etapesImpactees = (() => {
+        const vues = new Map()
+        tpesCorrection
+            .filter((t) => snACorriger.includes(t.serial_number))
+            .forEach((t) => (t.etapes || []).forEach((e) => vues.set(`${e.type}-${e.id}`, e)))
+        return [...vues.values()]
+    })()
 
     const handleExtractXLSX = async () => {
         try {
@@ -1043,6 +1172,16 @@ export default function DecomDetails() {
                                                     ) : (
                                                         <></>
                                                     )}
+                                                    {isReouvreur ? (
+                                                        <button className='bg-gray-100 rounded py-3 px-5 h-8 w-full flex items-center hover:bg-gray-200 mt-1'
+                                                            onClick={ouvrirReouverture}
+                                                        >
+                                                            <span className='mr-4'><i className="pi pi-lock-open"></i></span>
+                                                            <span className='text-sm text-gray-700 font-medium'>Rouvrir le décom</span>
+                                                        </button>
+                                                    ) : (
+                                                        <></>
+                                                    )}
                                                     {isReparateur && nbAReparerRestants > 0 ? (
                                                         <button
                                                             onClick={() => {
@@ -1211,6 +1350,47 @@ export default function DecomDetails() {
                                                 ) : (
                                                     <></>
                                                 )}
+                                                {historiqueClotures.some((item) => item.type === 'reouverture') ? (
+                                                    <>
+                                                        <div className='overflow-hidden pt-2 p-6 rounded-xl border border-gray-200 bg-white dark:border-white/[0.05] dark:bg-white/[0.03]'>
+                                                            <div className='mb-4 pb-2 w-full border-b text-left'>
+                                                                <span className='text-sm mr-2'>Clôtures et réouvertures</span>
+                                                                <span className='text-sm'><i className="pi pi-history"></i></span>
+                                                            </div>
+                                                            <div className='space-y-3 text-left'>
+                                                                {(() => {
+                                                                    let numero = 0
+                                                                    return historiqueClotures.map((item) => {
+                                                                        if (item.type === 'cloture') numero += 1
+                                                                        const tpes = item.type === 'reouverture' ? JSON.parse(item.liste_sn || '[]') : []
+                                                                        return (
+                                                                            <div key={item.id} className='text-xs'>
+                                                                                <div>
+                                                                                    <span className={item.type === 'cloture' ? 'font-semibold text-gray-700' : 'font-semibold text-orange-500'}>
+                                                                                        {item.type === 'cloture' ? `Clôture n°${numero}` : 'Réouverture'}
+                                                                                    </span>
+                                                                                    <span className='text-gray-500'> · {item.forms?.created_at ? formatDate(item.forms.created_at) : ''} · {item.forms?.nom_user}</span>
+                                                                                </div>
+                                                                                {item.forms?.commentaire ? (
+                                                                                    <p className='text-blue-500'>{item.type === 'reouverture' ? 'Motif : ' : ''}{item.forms.commentaire}</p>
+                                                                                ) : (
+                                                                                    <></>
+                                                                                )}
+                                                                                {tpes.length > 0 ? (
+                                                                                    <p className='text-gray-500'>TPE rouverts : {tpes.map((t) => t.sn).join(', ')}</p>
+                                                                                ) : (
+                                                                                    <></>
+                                                                                )}
+                                                                            </div>
+                                                                        )
+                                                                    })
+                                                                })()}
+                                                            </div>
+                                                        </div>
+                                                    </>
+                                                ) : (
+                                                    <></>
+                                                )}
                                                 {commentaireDiagnostic ? (
                                                     <>
                                                         <div className='overflow-hidden pt-2 p-6 rounded-xl border border-gray-200 bg-white dark:border-white/[0.05] dark:bg-white/[0.03]'>
@@ -1364,6 +1544,11 @@ export default function DecomDetails() {
                                                                                 className="px-5 py-3 font-medium text-gray-500 text-start text-theme-xs dark:text-gray-400">
                                                                                 Pièces Fonctionnelles
                                                                             </TableCell>
+                                                                            <TableCell
+                                                                                isHeader
+                                                                                className="px-5 py-3 font-medium text-gray-500 text-start text-theme-xs dark:text-gray-400">
+                                                                                Dernière modification
+                                                                            </TableCell>
                                                                         </TableRow>
                                                                     </TableHeader>
                                                                     {/* Table Body */}
@@ -1404,6 +1589,11 @@ export default function DecomDetails() {
                                                                                             <span className={statutClass}>
                                                                                                 {statut}
                                                                                             </span>
+                                                                                            {item.a_corriger ? (
+                                                                                                <span className='ml-1 text-[10px] font-semibold rounded px-1 bg-orange-100 text-orange-500'>à corriger</span>
+                                                                                            ) : (
+                                                                                                <></>
+                                                                                            )}
                                                                                         </TableCell>
                                                                                         <TableCell
                                                                                             className="px-4 py-3 text-gray-500 text-start text-theme-xs dark:text-gray-400">
@@ -1446,6 +1636,19 @@ export default function DecomDetails() {
                                                                                                     }
                                                                                                 })}
                                                                                             </div>
+                                                                                        </TableCell>
+                                                                                        <TableCell
+                                                                                            className="px-4 py-3 text-gray-500 text-start text-theme-xs dark:text-gray-400">
+                                                                                            {item.verifie_le ? (
+                                                                                                <button className="text-left text-xs hover:text-blue-700" title="Voir l'historique de vérification"
+                                                                                                    onClick={() => ouvrirHistorique(item.serial_number)}
+                                                                                                >
+                                                                                                    <div className="font-medium text-gray-700">{item.user_verification?.fullname || '—'}</div>
+                                                                                                    <div>{formatDateHeure(item.verifie_le)} <i className="pi pi-history text-[10px]"></i></div>
+                                                                                                </button>
+                                                                                            ) : (
+                                                                                                <span className="text-gray-300">—</span>
+                                                                                            )}
                                                                                         </TableCell>
                                                                                     </TableRow>
                                                                                 </>
@@ -1795,6 +1998,13 @@ export default function DecomDetails() {
                     </div>
                     <div className="text-center text-sm font-medium">
                         <span>Êtes-vous sûr de vouloir clôturer ce décommissionnement ?</span>
+                        {nbClotures > 0 ? (
+                            <p className="mt-2 text-xs text-orange-500">
+                                Nouvelle clôture (n°{nbClotures + 1}) : seuls les TPE rouverts ({listeDecom.filter((item) => item.a_corriger).length}) seront retraités dans le parc.
+                            </p>
+                        ) : (
+                            <></>
+                        )}
                     </div>
                     <div>
                         <Label>Commentaire</Label>
@@ -1907,6 +2117,163 @@ export default function DecomDetails() {
                     </div>
                 </div>
             </Modal>
+            <Modal isOpen={isModalHistoriqueOpen} onClose={() => setIsModalHistoriqueOpen(false)} className="p-4 max-w-3xl">
+                <div className="space-y-5">
+                    <div className="w-full text-center">
+                        <span className="p-3 rounded bg-blue-100 text-blue-600 font-medium">Historique de vérification · {snHistorique}</span>
+                    </div>
+                    {loadingHistorique ? (
+                        <div className='text-center'>
+                            <ProgressSpinner style={{ width: '30px', height: '30px' }} strokeWidth="8" animationDuration=".5s" />
+                        </div>
+                    ) : (
+                        <div className="max-h-96 overflow-y-auto space-y-3">
+                            {(historiqueVerification || []).filter((h) => h.serial_number == snHistorique).length === 0 ? (
+                                <p className="text-center text-xs text-gray-400">Aucune modification enregistrée pour ce TPE.</p>
+                            ) : (
+                                (historiqueVerification || []).filter((h) => h.serial_number == snHistorique).map((h) => (
+                                    <div key={h.id} className="border rounded-lg p-3 text-xs space-y-1">
+                                        <div className="flex justify-between">
+                                            <span className="font-semibold text-gray-700">{h.utilisateur || '—'}</span>
+                                            <span className="text-gray-500">{formatDateHeure(h.date)}</span>
+                                        </div>
+                                        <div>
+                                            Statut : <span className="text-gray-500">{libelleStatut(h.ancien_statut)}</span> → <span className="font-semibold">{libelleStatut(h.statut)}</span>
+                                        </div>
+                                        {h.ancien_pieces_defectueuses !== h.pieces_defectueuses ? (
+                                            <div>Pièces défectueuses : <span className="text-gray-500">{nomsPieces(h.ancien_pieces_defectueuses)}</span> → <span className="text-red-700">{nomsPieces(h.pieces_defectueuses)}</span></div>
+                                        ) : (
+                                            <></>
+                                        )}
+                                        {h.ancien_pieces_recuperees !== h.pieces_recuperees ? (
+                                            <div>Pièces fonctionnelles : <span className="text-gray-500">{nomsPieces(h.ancien_pieces_recuperees)}</span> → <span className="text-green-700">{nomsPieces(h.pieces_recuperees)}</span></div>
+                                        ) : (
+                                            <></>
+                                        )}
+                                        {(h.commentaire_retour || '') !== (h.ancien_commentaire_retour || '') ? (
+                                            <div>Retour technique : <span className="text-blue-500">{h.commentaire_retour || '—'}</span></div>
+                                        ) : (
+                                            <></>
+                                        )}
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    )}
+                    <div className="w-full flex justify-center">
+                        <button className="w-1/3 flex items-center justify-center bg-gray-200 p-2 rounded-2xl"
+                            onClick={() => setIsModalHistoriqueOpen(false)}
+                        >
+                            Fermer
+                        </button>
+                    </div>
+                </div>
+            </Modal>
+            <Modal isOpen={isModalReouvertureOpen} onClose={() => setIsModalReouvertureOpen(false)} className="p-4 max-w-4xl">
+                <div className="space-y-5">
+                    <div className="w-full text-center">
+                        <span className="p-3 rounded bg-orange-100 text-orange-500 font-medium">Rouvrir le décom</span>
+                    </div>
+                    <div className="text-center text-sm font-medium">
+                        <span>Choisissez les TPE dont la vérification doit être corrigée. Le décom repassera en vérification technique, puis devra être confirmé et clôturé de nouveau. Seuls les TPE sélectionnés seront retraités à la nouvelle clôture.</span>
+                    </div>
+                    {loadingCorrection ? (
+                        <div className='text-center'>
+                            <ProgressSpinner style={{ width: '30px', height: '30px' }} strokeWidth="8" animationDuration=".5s" />
+                        </div>
+                    ) : (
+                        <div className="max-h-80 overflow-y-auto border rounded-lg">
+                            <table className="w-full text-xs">
+                                <thead className="bg-gray-50 sticky top-0">
+                                    <tr className="text-left text-gray-500">
+                                        <th className="p-2"></th>
+                                        <th className="p-2">S/N</th>
+                                        <th className="p-2">Point marchand</th>
+                                        <th className="p-2">Diagnostic</th>
+                                        <th className="p-2">Statut parc</th>
+                                        <th className="p-2">Détail</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y">
+                                    {tpesCorrection.map((tpe) => (
+                                        <tr key={tpe.id} className={tpe.verrouille ? 'text-gray-400 bg-gray-50' : 'text-gray-700'}>
+                                            <td className="p-2">
+                                                <input
+                                                    type="checkbox"
+                                                    disabled={tpe.verrouille}
+                                                    checked={snACorriger.includes(tpe.serial_number)}
+                                                    onChange={() => toggleSnACorriger(tpe.serial_number)}
+                                                />
+                                            </td>
+                                            <td className="p-2 font-medium">{tpe.serial_number}</td>
+                                            <td className="p-2">{tpe.point_marchand}</td>
+                                            <td className="p-2">{tpe.statut == 'rebus' ? 'rebut' : tpe.statut}</td>
+                                            <td className="p-2">{tpe.statut_parc}</td>
+                                            <td className="p-2">
+                                                {tpe.verrouille ? (
+                                                    <span className="text-red-500"><i className="pi pi-lock text-[10px] mr-1"></i>{tpe.motifs.join(' ; ')}</span>
+                                                ) : (tpe.etapes || []).length > 0 ? (
+                                                    <span className="text-orange-500">
+                                                        Sera retiré de : {tpe.etapes.map((e) => `${LIBELLES_ETAPES[e.type]} n°${e.id}`).join(', ')}
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-green-600">Corrigeable</span>
+                                                )}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                    {etapesImpactees.length > 0 ? (
+                        <div className="text-xs text-orange-600 bg-orange-50 rounded p-2">
+                            <p className="font-semibold">Etapes non clôturées modifiées :</p>
+                            <p>{etapesImpactees.map((e) => `${LIBELLES_ETAPES[e.type]} n°${e.id} (${e.statut})`).join(', ')}</p>
+                            <p>Les TPE sélectionnés en sont retirés. Une étape qui ne contient plus aucun TPE est annulée (y compris une demande de rebut) ; une livraison dont il ne reste aucun TPE reçu repasse en attente de réception.</p>
+                        </div>
+                    ) : (
+                        <></>
+                    )}
+                    <div>
+                        <Label>Motif <span className="text-red-700">*</span></Label>
+                        <TextArea
+                            value={motifReouverture}
+                            onChange={(value) => setMotifReouverture(value)}
+                            rows={3}
+                            placeholder="Pourquoi la vérification doit-elle être corrigée ?"
+                        />
+                    </div>
+                    <div className="text-center">
+                        <span className="text-red-700 text-xs">{errorReouverture}</span>
+                    </div>
+                    <div>
+                        {loadingReouverture ? (
+                            <div className='text-center'>
+                                <ProgressSpinner style={{ width: '20px', height: '20px' }} strokeWidth="8" animationDuration=".5s" />
+                            </div>
+                        ) : (
+                            <div className="flex justify-between">
+                                <div className="w-full flex justify-center items-center">
+                                    <button className="w-1/2 flex items-center justify-center bg-gray-200 p-2 rounded-2xl"
+                                        onClick={() => setIsModalReouvertureOpen(false)}
+                                    >
+                                        Annuler
+                                    </button>
+                                </div>
+                                <div className="w-full flex justify-center items-center">
+                                    <button className="w-1/2 flex items-center justify-center bg-orange-300 p-2 rounded-2xl disabled:opacity-50"
+                                        disabled={snACorriger.length === 0}
+                                        onClick={handleReouverture}
+                                    >
+                                        Rouvrir ({snACorriger.length})
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            </Modal>
         </>
     )
-} 
+}

@@ -2,6 +2,7 @@ const TEST_ENV = require("../../utils/consts")
 const { echapperHtml } = require("../../utils/securiteHtml");
 
 const prisma = require('../../prisma/client');
+const { getSnEnCorrection } = require("../../utils/decomCorrection");
 const sendMail = require("../../utils/emailSender");
 
 const configEmail = process.env.NODEMAILER_USER
@@ -154,7 +155,9 @@ const getTpeParamMaintenance = async (req, res) => {
         })
 
         const dejaEnLivraison = await getSnLivraisonsOuvertes()
-        const disponibles = tpes.filter((t) => !dejaEnLivraison.has(String(t.serial_number)))
+        // TPE d'un décom rouvert, en attente de nouvelle clôture : pas livrables
+        const enCorrection = await getSnEnCorrection(tpes.map((t) => String(t.serial_number)))
+        const disponibles = tpes.filter((t) => !dejaEnLivraison.has(String(t.serial_number)) && !enCorrection.has(String(t.serial_number)))
 
         // Infos du dernier décom de chaque TPE (point marchand, n° de décom)
         const serials = disponibles.map((t) => t.serial_number)
@@ -233,6 +236,12 @@ const livrerParamDecom = async (req, res) => {
         const doublons = serials.filter((sn) => dejaEnLivraison.has(sn))
         if (doublons.length > 0) {
             return res.status(400).json({ message: `TPE déjà en cours de livraison : ${doublons.join(', ')}` });
+        }
+
+        // TPE d'un décom rouvert, en attente de nouvelle clôture
+        const enCorrection = await getSnEnCorrection(serials)
+        if (enCorrection.size > 0) {
+            return res.status(400).json({ message: `TPE en cours de correction dans leur décommissionnement : ${[...enCorrection].join(', ')}` });
         }
 
         // Livraison depuis un décom
